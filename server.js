@@ -1,0 +1,402 @@
+// DoriTop — dorixona qidiruv sayti serveri
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+if (fs.existsSync(path.join(__dirname, '.env'))) process.loadEnvFile(path.join(__dirname, '.env'));
+
+const express = require('express');
+const { db, hashPassword, verifyPassword, DATA_DIR } = require('./db');
+const { searchMedicines } = require('./search');
+const { isOpenNow, distanceKm } = require('./utils');
+const bot = require('./bot');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+const UPLOADS = process.env.DATA_DIR ? path.join(DATA_DIR, 'uploads') : path.join(__dirname, 'public', 'uploads');
+fs.mkdirSync(UPLOADS, { recursive: true });
+
+app.set('trust proxy', 1);
+app.use(express.json({ limit: '6mb' }));
+app.use('/uploads', express.static(UPLOADS));
+app.use((req, _res, next) => { req.body ??= {}; next(); });
+app.use(express.static(path.join(__dirname, 'public')));
+
+// ---------- yordamchilar ----------
+const wrap = fn => (req, res) => {
+  try { const r = fn(req, res); if (r !== undefined && !res.headersSent) res.json(r); }
+  catch (e) { console.error(e); res.status(e.status || 500).json({ error: e.status ? e.message : 'Server xatosi' }); }
+};
+const fail = (status, message) => { const e = new Error(message); e.status = status; throw e; };
+const str = (v, max = 2000) => String(v ?? '').trim().slice(0, max);
+const int = v => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : 0; };
+const coords = req => {
+  const lat = parseFloat(req.query.lat), lng = parseFloat(req.query.lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+};
+function normPhone(p) {
+  const d = String(p || '').replace(/\D/g, '');
+  if (d.length === 9) return '+998' + d;
+  if (d.length === 12 && d.startsWith('998')) return '+' + d;
+  return null;
+}
+function saveImage(dataUrl) {
+  const m = /^data:image\/(png|jpe?g|webp);base64,(.+)$/.exec(dataUrl || '');
+  if (!m) return null;
+  const name = `${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${m[1] === 'jpeg' ? 'jpg' : m[1]}`;
+  fs.writeFileSync(path.join(UPLOADS, name), Buffer.from(m[2], 'base64'));
+  return '/uploads/' + name;
+}
+function decoratePharmacy(p, c) {
+  return { ...p, open_now: isOpenNow(p), distance: c ? +distanceKm(c.lat, c.lng, p.lat, p.lng).toFixed(2) : null };
+}
+
+// ---------- autentifikatsiya ----------
+function auth(req, _res, next) {
+  const token = (req.headers.authorization || '').replace('Bearer ', '');
+  if (token) {
+    req.user = db.prepare(`SELECT u.id, u.name, u.phone, u.role, u.telegram_chat_id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?`).get(token);
+    req.token = token;
+  }
+  next();
+}
+app.use(auth);
+const needUser = (req, res, next) => req.user ? next() : res.status(401).json({ error: 'Avval tizimga kiring' });
+const needAdmin = (req, res, next) => req.user?.role === 'admin' ? next() : res.status(403).json({ error: 'Faqat admin uchun' });
+
+const attempts = new Map(); // oddiy himoya: parolni ko'p marta noto'g'ri terish
+function tooMany(key) {
+  const now = Date.now(), a = (attempts.get(key) || []).filter(t => now - t < 10 * 60e3);
+  attempts.set(key, a);
+  return a.length >= 8;
+}
+
+function createSession(userId) {
+  const token = crypto.randomBytes(32).toString('hex');
+  db.prepare('INSERT INTO sessions (token, user_id) VALUES (?,?)').run(token, userId);
+  return token;
+}
+const publicUser = u => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, telegram: !!u.telegram_chat_id });
+
+app.post('/api/auth/register', wrap(req => {
+  const name = str(req.body.name, 80), phone = normPhone(req.body.phone), password = String(req.body.password || '');
+  if (name.length < 2) fail(400, 'Ismingizni kiriting');
+  if (!phone) fail(400, "Telefon raqam noto'g'ri (masalan: 90 123 45 67)");
+  if (password.length < 6) fail(400, "Parol kamida 6 ta belgidan iborat bo'lsin");
+  if (db.prepare('SELECT 1 FROM users WHERE phone = ?').get(phone)) fail(409, "Bu raqam allaqachon ro'yxatdan o'tgan");
+  const r = db.prepare('INSERT INTO users (name, phone, password_hash) VALUES (?,?,?)').run(name, phone, hashPassword(password));
+  const user = db.prepare('SELECT * FROM users WHERE id = ?').get(r.lastInsertRowid);
+  return { token: createSession(user.id), user: publicUser(user) };
+}));
+
+app.post('/api/auth/login', wrap(req => {
+  const phone = normPhone(req.body.phone);
+  const key = (phone || '') + req.ip;
+  if (tooMany(key)) fail(429, "Juda ko'p urinish. 10 daqiqadan keyin qayta urinib ko'ring");
+  const user = phone && db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
+  if (!user || !verifyPassword(String(req.body.password || ''), user.password_hash)) {
+    attempts.get(key).push(Date.now());
+    fail(401, "Telefon yoki parol noto'g'ri");
+  }
+  return { token: createSession(user.id), user: publicUser(user) };
+}));
+
+app.get('/api/auth/me', needUser, wrap(req => publicUser(req.user)));
+app.post('/api/auth/logout', needUser, wrap(req => { db.prepare('DELETE FROM sessions WHERE token = ?').run(req.token); return { ok: true }; }));
+
+// ---------- ommaviy API ----------
+function offersSummary(medId) {
+  return db.prepare(`SELECT MIN(price) AS min_price, MAX(price) AS max_price, COUNT(*) AS pharmacies
+    FROM stock WHERE medicine_id = ? AND quantity > 0`).get(medId);
+}
+const listCard = m => ({
+  id: m.id, name: m.name, category: m.category, form: m.form, image: m.image,
+  purpose: m.purpose, prescription: !!m.prescription, score: m.score, ...offersSummary(m.id),
+});
+
+app.get('/api/search', wrap(req => {
+  const q = str(req.query.q, 200);
+  const source = req.query.source === 'rasm' ? 'rasm' : 'sayt';
+  const results = searchMedicines(q, { ocr: source === 'rasm' }).map(listCard);
+  if (q) db.prepare('INSERT INTO searches (query, source, found) VALUES (?,?,?)').run(q.slice(0, 120), source, results.length);
+  return { query: q, results };
+}));
+
+app.get('/api/suggest', wrap(req => {
+  const q = str(req.query.q, 60);
+  if (q.length < 2) return [];
+  return searchMedicines(q, { limit: 6 }).map(m => ({ id: m.id, name: m.name, category: m.category }));
+}));
+
+app.get('/api/medicines/popular', wrap(() =>
+  db.prepare('SELECT * FROM medicines ORDER BY views DESC, id LIMIT 8').all().map(listCard)));
+
+app.get('/api/categories', wrap(() =>
+  db.prepare("SELECT category, COUNT(*) AS count FROM medicines WHERE category != '' GROUP BY category ORDER BY count DESC").all()));
+
+app.get('/api/medicines', wrap(req => {
+  const cat = str(req.query.category, 100);
+  const rows = cat ? db.prepare('SELECT * FROM medicines WHERE category = ? ORDER BY name').all(cat)
+                   : db.prepare('SELECT * FROM medicines ORDER BY name').all();
+  return rows.map(listCard);
+}));
+
+app.get('/api/medicines/:id', wrap(req => {
+  const m = db.prepare('SELECT * FROM medicines WHERE id = ?').get(int(req.params.id));
+  if (!m) fail(404, 'Dori topilmadi');
+  db.prepare('UPDATE medicines SET views = views + 1 WHERE id = ?').run(m.id);
+  const c = coords(req);
+  const offers = db.prepare(`SELECT p.*, s.price, s.quantity, s.updated_at FROM stock s JOIN pharmacies p ON p.id = s.pharmacy_id
+    WHERE s.medicine_id = ? AND s.quantity > 0`).all(m.id).map(p => decoratePharmacy(p, c));
+  offers.sort(c ? (a, b) => a.distance - b.distance : (a, b) => a.price - b.price);
+  // o'xshash dorilar: bir xil ta'sir qiluvchi modda yoki bir guruh (kategoriyaning birinchi so'zi)
+  const group = s => String(s || '').toLowerCase().split(/[\s(/]+/)[0];
+  const ingr = String(m.active_ingredient || '').toLowerCase();
+  const analogs = db.prepare('SELECT * FROM medicines WHERE id != ?').all(m.id)
+    .map(o => {
+      const oi = String(o.active_ingredient || '').toLowerCase();
+      const same = ingr && oi && (oi.includes(ingr) || ingr.includes(oi));
+      return { o, rank: same ? 2 : group(o.category) === group(m.category) ? 1 : 0 };
+    })
+    .filter(x => x.rank).sort((a, b) => b.rank - a.rank).slice(0, 6).map(x => listCard(x.o));
+  const fav = req.user ? !!db.prepare('SELECT 1 FROM favorites WHERE user_id = ? AND medicine_id = ?').get(req.user.id, m.id) : false;
+  return { ...m, prescription: !!m.prescription, offers, analogs, favorite: fav };
+}));
+
+app.get('/api/pharmacies', wrap(req => {
+  const c = coords(req);
+  const list = db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM stock s WHERE s.pharmacy_id = p.id AND s.quantity > 0) AS medicines
+    FROM pharmacies p ORDER BY name`).all().map(p => decoratePharmacy(p, c));
+  if (c) list.sort((a, b) => a.distance - b.distance);
+  return list;
+}));
+
+app.get('/api/pharmacies/:id', wrap(req => {
+  const p = db.prepare('SELECT * FROM pharmacies WHERE id = ?').get(int(req.params.id));
+  if (!p) fail(404, 'Dorixona topilmadi');
+  const stock = db.prepare(`SELECT m.id, m.name, m.category, m.form, s.price, s.quantity FROM stock s JOIN medicines m ON m.id = s.medicine_id
+    WHERE s.pharmacy_id = ? ORDER BY m.name`).all(p.id);
+  return { ...decoratePharmacy(p, coords(req)), stock };
+}));
+
+app.get('/api/config', wrap(() => ({ bot_username: bot.username() })));
+
+// ---------- foydalanuvchi paneli ----------
+app.get('/api/me/favorites', needUser, wrap(req =>
+  db.prepare('SELECT m.* FROM favorites f JOIN medicines m ON m.id = f.medicine_id WHERE f.user_id = ?').all(req.user.id).map(listCard)));
+app.post('/api/me/favorites/:id', needUser, wrap(req => {
+  db.prepare('INSERT OR IGNORE INTO favorites (user_id, medicine_id) VALUES (?,?)').run(req.user.id, int(req.params.id));
+  return { ok: true };
+}));
+app.delete('/api/me/favorites/:id', needUser, wrap(req => {
+  db.prepare('DELETE FROM favorites WHERE user_id = ? AND medicine_id = ?').run(req.user.id, int(req.params.id));
+  return { ok: true };
+}));
+
+const reservationsSql = `SELECT r.*, m.name AS medicine, p.name AS pharmacy, p.address, p.phone AS pharmacy_phone, p.lat, p.lng, u.name AS user_name, u.phone AS user_phone
+  FROM reservations r JOIN medicines m ON m.id = r.medicine_id JOIN pharmacies p ON p.id = r.pharmacy_id JOIN users u ON u.id = r.user_id`;
+
+app.get('/api/me/reservations', needUser, wrap(req =>
+  db.prepare(reservationsSql + ' WHERE r.user_id = ? ORDER BY r.id DESC').all(req.user.id)));
+
+app.post('/api/me/reservations', needUser, wrap(req => {
+  const pid = int(req.body.pharmacy_id), mid = int(req.body.medicine_id), qty = Math.max(1, Math.min(10, int(req.body.quantity) || 1));
+  const s = db.prepare('SELECT * FROM stock WHERE pharmacy_id = ? AND medicine_id = ?').get(pid, mid);
+  if (!s || s.quantity < qty) fail(400, 'Bu dorixonada yetarli miqdorda dori yo\'q');
+  const active = db.prepare("SELECT COUNT(*) AS c FROM reservations WHERE user_id = ? AND status IN ('yangi','tayyor')").get(req.user.id).c;
+  if (active >= 10) fail(400, "Faol bronlar soni 10 tadan oshmasligi kerak");
+  db.prepare('UPDATE stock SET quantity = quantity - ? WHERE pharmacy_id = ? AND medicine_id = ?').run(qty, pid, mid);
+  const r = db.prepare('INSERT INTO reservations (user_id, pharmacy_id, medicine_id, quantity, price, note) VALUES (?,?,?,?,?,?)')
+    .run(req.user.id, pid, mid, qty, s.price * qty, str(req.body.note, 300));
+  const full = db.prepare(reservationsSql + ' WHERE r.id = ?').get(r.lastInsertRowid);
+  bot.notifyAdmins(`🆕 Yangi bron #${full.id}\n💊 ${full.medicine} × ${qty}\n🏥 ${full.pharmacy}\n👤 ${full.user_name} (${full.user_phone})\n💰 ${full.price.toLocaleString('ru')} so'm`);
+  bot.notifyUser(req.user.id, `✅ Bron qabul qilindi (#${full.id})\n💊 ${full.medicine} × ${qty}\n🏥 ${full.pharmacy}, ${full.address}\nDorixona tayyorlagach sizga xabar beramiz.`);
+  return full;
+}));
+
+app.post('/api/me/reservations/:id/cancel', needUser, wrap(req => {
+  const r = db.prepare('SELECT * FROM reservations WHERE id = ? AND user_id = ?').get(int(req.params.id), req.user.id);
+  if (!r) fail(404, 'Bron topilmadi');
+  if (!['yangi', 'tayyor'].includes(r.status)) fail(400, 'Bu bronni bekor qilib bo\'lmaydi');
+  cancelReservation(r);
+  return { ok: true };
+}));
+function cancelReservation(r) {
+  db.prepare("UPDATE reservations SET status = 'bekor' WHERE id = ?").run(r.id);
+  db.prepare('UPDATE stock SET quantity = quantity + ? WHERE pharmacy_id = ? AND medicine_id = ?').run(r.quantity, r.pharmacy_id, r.medicine_id);
+}
+
+app.get('/api/me/reminders', needUser, wrap(req =>
+  db.prepare('SELECT * FROM reminders WHERE user_id = ? ORDER BY time').all(req.user.id)));
+app.post('/api/me/reminders', needUser, wrap(req => {
+  const name = str(req.body.medicine_name, 100), time = str(req.body.time, 5);
+  if (!name) fail(400, 'Dori nomini kiriting');
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) fail(400, "Vaqt noto'g'ri");
+  const r = db.prepare('INSERT INTO reminders (user_id, medicine_name, time, note) VALUES (?,?,?,?)').run(req.user.id, name, time, str(req.body.note, 200));
+  return db.prepare('SELECT * FROM reminders WHERE id = ?').get(r.lastInsertRowid);
+}));
+app.patch('/api/me/reminders/:id', needUser, wrap(req => {
+  db.prepare('UPDATE reminders SET active = ? WHERE id = ? AND user_id = ?').run(req.body.active ? 1 : 0, int(req.params.id), req.user.id);
+  return { ok: true };
+}));
+app.delete('/api/me/reminders/:id', needUser, wrap(req => {
+  db.prepare('DELETE FROM reminders WHERE id = ? AND user_id = ?').run(int(req.params.id), req.user.id);
+  return { ok: true };
+}));
+
+app.post('/api/me/telegram-code', needUser, wrap(req => {
+  const code = String(crypto.randomInt(100000, 999999));
+  db.prepare('UPDATE users SET link_code = ? WHERE id = ?').run(code, req.user.id);
+  return { code, bot_username: bot.username() };
+}));
+app.post('/api/me/telegram-unlink', needUser, wrap(req => {
+  db.prepare('UPDATE users SET telegram_chat_id = NULL WHERE id = ?').run(req.user.id);
+  return { ok: true };
+}));
+
+app.patch('/api/me', needUser, wrap(req => {
+  const name = str(req.body.name, 80);
+  if (name.length >= 2) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, req.user.id);
+  if (req.body.new_password) {
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    if (!verifyPassword(String(req.body.old_password || ''), u.password_hash)) fail(400, "Eski parol noto'g'ri");
+    if (String(req.body.new_password).length < 6) fail(400, 'Yangi parol kamida 6 belgi');
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(String(req.body.new_password)), req.user.id);
+  }
+  return publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id));
+}));
+
+// ---------- admin paneli ----------
+const admin = express.Router();
+admin.use(needUser, needAdmin);
+
+admin.get('/stats', wrap(() => {
+  const one = sql => db.prepare(sql).get().c;
+  return {
+    medicines: one('SELECT COUNT(*) c FROM medicines'),
+    pharmacies: one('SELECT COUNT(*) c FROM pharmacies'),
+    users: one("SELECT COUNT(*) c FROM users WHERE role = 'user'"),
+    telegram_users: one('SELECT COUNT(*) c FROM users WHERE telegram_chat_id IS NOT NULL'),
+    new_reservations: one("SELECT COUNT(*) c FROM reservations WHERE status = 'yangi'"),
+    reservations: one('SELECT COUNT(*) c FROM reservations'),
+    searches_today: one("SELECT COUNT(*) c FROM searches WHERE date(created_at) = date('now','localtime')"),
+    low_stock: db.prepare(`SELECT m.name AS medicine, p.name AS pharmacy, s.quantity FROM stock s JOIN medicines m ON m.id = s.medicine_id
+      JOIN pharmacies p ON p.id = s.pharmacy_id WHERE s.quantity < 5 ORDER BY s.quantity LIMIT 10`).all(),
+    top_medicines: db.prepare('SELECT name, views FROM medicines ORDER BY views DESC LIMIT 5').all(),
+    not_found: db.prepare(`SELECT query, COUNT(*) AS count FROM searches WHERE found = 0 GROUP BY lower(query) ORDER BY count DESC LIMIT 10`).all(),
+    searches_by_day: db.prepare(`SELECT date(created_at) AS day, COUNT(*) AS count FROM searches
+      WHERE created_at >= date('now','localtime','-6 days') GROUP BY day ORDER BY day`).all(),
+  };
+}));
+
+const MED_FIELDS = ['name', 'aliases', 'active_ingredient', 'category', 'form', 'manufacturer', 'purpose', 'usage', 'side_effects', 'contraindications'];
+function medFromBody(body, old = {}) {
+  const m = {};
+  for (const f of MED_FIELDS) m[f] = str(body[f] ?? old[f]);
+  m.prescription = body.prescription ? 1 : 0;
+  m.image = body.image_data ? saveImage(body.image_data) || old.image || '' : (body.remove_image ? '' : old.image || '');
+  if (m.name.length < 2) fail(400, 'Dori nomini kiriting');
+  return m;
+}
+admin.get('/medicines', wrap(() => db.prepare('SELECT * FROM medicines ORDER BY name').all()));
+admin.post('/medicines', wrap(req => {
+  const m = medFromBody(req.body);
+  const cols = Object.keys(m);
+  const r = db.prepare(`INSERT INTO medicines (${cols}) VALUES (${cols.map(() => '?')})`).run(...Object.values(m));
+  return db.prepare('SELECT * FROM medicines WHERE id = ?').get(r.lastInsertRowid);
+}));
+admin.put('/medicines/:id', wrap(req => {
+  const old = db.prepare('SELECT * FROM medicines WHERE id = ?').get(int(req.params.id));
+  if (!old) fail(404, 'Topilmadi');
+  const m = medFromBody(req.body, old);
+  db.prepare(`UPDATE medicines SET ${Object.keys(m).map(k => k + ' = ?')} WHERE id = ?`).run(...Object.values(m), old.id);
+  return db.prepare('SELECT * FROM medicines WHERE id = ?').get(old.id);
+}));
+admin.delete('/medicines/:id', wrap(req => { db.prepare('DELETE FROM medicines WHERE id = ?').run(int(req.params.id)); return { ok: true }; }));
+
+function phFromBody(b) {
+  const p = {
+    name: str(b.name, 100), address: str(b.address, 200), district: str(b.district, 60), phone: str(b.phone, 30),
+    lat: parseFloat(b.lat), lng: parseFloat(b.lng), open_time: str(b.open_time, 5) || '08:00', close_time: str(b.close_time, 5) || '22:00',
+    is24: b.is24 ? 1 : 0, delivery: b.delivery ? 1 : 0,
+  };
+  if (!p.name || !p.address) fail(400, 'Nomi va manzilini kiriting');
+  if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) fail(400, 'Xaritadan joylashuvni belgilang');
+  return p;
+}
+admin.get('/pharmacies', wrap(() => db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM stock s WHERE s.pharmacy_id = p.id) AS medicines FROM pharmacies p ORDER BY name`).all()));
+admin.post('/pharmacies', wrap(req => {
+  const p = phFromBody(req.body), cols = Object.keys(p);
+  const r = db.prepare(`INSERT INTO pharmacies (${cols}) VALUES (${cols.map(() => '?')})`).run(...Object.values(p));
+  return db.prepare('SELECT * FROM pharmacies WHERE id = ?').get(r.lastInsertRowid);
+}));
+admin.put('/pharmacies/:id', wrap(req => {
+  const p = phFromBody(req.body);
+  db.prepare(`UPDATE pharmacies SET ${Object.keys(p).map(k => k + ' = ?')} WHERE id = ?`).run(...Object.values(p), int(req.params.id));
+  return db.prepare('SELECT * FROM pharmacies WHERE id = ?').get(int(req.params.id));
+}));
+admin.delete('/pharmacies/:id', wrap(req => { db.prepare('DELETE FROM pharmacies WHERE id = ?').run(int(req.params.id)); return { ok: true }; }));
+
+admin.get('/stock', wrap(req => db.prepare(`SELECT s.*, m.name AS medicine, p.name AS pharmacy FROM stock s
+  JOIN medicines m ON m.id = s.medicine_id JOIN pharmacies p ON p.id = s.pharmacy_id
+  WHERE (? = 0 OR s.pharmacy_id = ?) ORDER BY m.name`).all(int(req.query.pharmacy_id), int(req.query.pharmacy_id))));
+admin.put('/stock', wrap(req => {
+  const pid = int(req.body.pharmacy_id), mid = int(req.body.medicine_id), price = int(req.body.price), qty = Math.max(0, int(req.body.quantity));
+  if (!pid || !mid) fail(400, 'Dorixona va dorini tanlang');
+  if (price <= 0) fail(400, 'Narxni kiriting');
+  db.prepare(`INSERT INTO stock (pharmacy_id, medicine_id, price, quantity, updated_at) VALUES (?,?,?,?, datetime('now','localtime'))
+    ON CONFLICT(pharmacy_id, medicine_id) DO UPDATE SET price = excluded.price, quantity = excluded.quantity, updated_at = excluded.updated_at`)
+    .run(pid, mid, price, qty);
+  return { ok: true };
+}));
+admin.delete('/stock', wrap(req => {
+  db.prepare('DELETE FROM stock WHERE pharmacy_id = ? AND medicine_id = ?').run(int(req.query.pharmacy_id), int(req.query.medicine_id));
+  return { ok: true };
+}));
+
+admin.get('/reservations', wrap(req => {
+  const st = str(req.query.status, 20);
+  return st ? db.prepare(reservationsSql + ' WHERE r.status = ? ORDER BY r.id DESC').all(st)
+            : db.prepare(reservationsSql + ' ORDER BY r.id DESC LIMIT 200').all();
+}));
+const STATUS_TEXT = { tayyor: '✅ tayyor! Dorixonaga borib olishingiz mumkin.', 'olib ketildi': '📦 olib ketildi. Sog\'ayib keting!', bekor: '❌ dorixona tomonidan bekor qilindi.' };
+admin.patch('/reservations/:id', wrap(req => {
+  const r = db.prepare('SELECT * FROM reservations WHERE id = ?').get(int(req.params.id));
+  if (!r) fail(404, 'Topilmadi');
+  const status = str(req.body.status, 20);
+  if (!['yangi', 'tayyor', 'olib ketildi', 'bekor'].includes(status)) fail(400, "Noto'g'ri holat");
+  if (status === 'bekor' && r.status !== 'bekor') cancelReservation(r);
+  else db.prepare('UPDATE reservations SET status = ? WHERE id = ?').run(status, r.id);
+  const full = db.prepare(reservationsSql + ' WHERE r.id = ?').get(r.id);
+  if (STATUS_TEXT[status]) bot.notifyUser(r.user_id, `Bron #${r.id} (${full.medicine}, ${full.pharmacy}) ${STATUS_TEXT[status]}`);
+  return full;
+}));
+
+admin.get('/users', wrap(() => db.prepare(`SELECT u.id, u.name, u.phone, u.role, u.created_at, u.telegram_chat_id IS NOT NULL AS telegram,
+  (SELECT COUNT(*) FROM reservations r WHERE r.user_id = u.id) AS reservations FROM users u ORDER BY u.id DESC`).all()));
+admin.patch('/users/:id', wrap(req => {
+  if (int(req.params.id) === req.user.id) fail(400, "O'zingizning rolingizni o'zgartira olmaysiz");
+  db.prepare('UPDATE users SET role = ? WHERE id = ?').run(req.body.role === 'admin' ? 'admin' : 'user', int(req.params.id));
+  return { ok: true };
+}));
+admin.delete('/users/:id', wrap(req => {
+  if (int(req.params.id) === req.user.id) fail(400, "O'zingizni o'chira olmaysiz");
+  db.prepare('DELETE FROM users WHERE id = ?').run(int(req.params.id));
+  return { ok: true };
+}));
+admin.get('/searches', wrap(() => db.prepare('SELECT * FROM searches ORDER BY id DESC LIMIT 100').all()));
+admin.post('/broadcast', wrap(req => {
+  const text = str(req.body.text, 3500);
+  if (!text) fail(400, 'Xabar matnini kiriting');
+  if (!bot.enabled()) fail(400, 'Telegram bot ulanmagan (.env faylida BOT_TOKEN yo\'q)');
+  const n = bot.broadcast(text);
+  return { ok: true, sent: n };
+}));
+app.use('/api/admin', admin);
+
+app.use('/api', (_req, res) => res.status(404).json({ error: 'Topilmadi' }));
+
+app.listen(PORT, () => {
+  console.log(`\n💊 DoriTop ishga tushdi: http://localhost:${PORT}`);
+  console.log(`🔐 Admin panel:        http://localhost:${PORT}/admin.html`);
+  bot.start();
+});

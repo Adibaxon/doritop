@@ -1,0 +1,640 @@
+// DoriTop — foydalanuvchi qismi (bir sahifali ilova, hash-routing)
+const app = $('#app');
+let currentMap = null;
+const MED_EMOJI = { 'Antibiotik': '🧫', 'Allergiya': '🤧', 'Vitamin': '🍊', 'Burun': '👃', 'Sorbent': '⚫', "Og'riq": '💊', 'Qon bosimi': '❤️', 'Qand': '🩸', 'Probiotik': '🦠', 'Tinchlantiruvchi': '🌿' };
+const medEmoji = cat => Object.entries(MED_EMOJI).find(([k]) => (cat || '').includes(k))?.[1] || '💊';
+
+// ---------- marshrutlash ----------
+function parseHash() {
+  const [path, qs] = (location.hash.slice(1) || '/').split('?');
+  return { parts: path.split('/').filter(Boolean), params: new URLSearchParams(qs || '') };
+}
+async function router() {
+  if (currentMap) { currentMap.remove(); currentMap = null; }
+  $('#nav').classList.remove('open');
+  const { parts, params } = parseHash();
+  const page = parts[0] || 'home';
+  $$('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === page));
+  renderNavUser();
+  window.scrollTo(0, 0);
+  app.innerHTML = '<div class="spinner"></div>';
+  try {
+    if (page === 'home') await homePage();
+    else if (page === 'qidiruv') await searchPage(params.get('q') || '', params.get('source'));
+    else if (page === 'katalog') await catalogPage(params.get('cat') || '');
+    else if (page === 'dori') await medicinePage(parts[1]);
+    else if (page === 'dorixonalar') await pharmaciesPage();
+    else if (page === 'dorixona') await pharmacyPage(parts[1]);
+    else if (page === 'kirish') authPage(params.get('next'));
+    else if (page === 'kabinet') await cabinetPage(params.get('tab') || 'bronlar');
+    else app.innerHTML = `<div class="container empty"><div class="big">🤔</div><h2>Sahifa topilmadi</h2><a class="btn" href="#/">Bosh sahifaga</a></div>`;
+  } catch (e) {
+    app.innerHTML = `<div class="container empty"><div class="big">⚠️</div><h2>${esc(e.message)}</h2><a class="btn" href="#/">Bosh sahifaga</a></div>`;
+  }
+}
+window.addEventListener('hashchange', router);
+
+function renderNavUser() {
+  const u = Auth.user;
+  $('#navUser').innerHTML = u
+    ? `${u.role === 'admin' ? '<a href="/admin.html">⚙️ Admin</a>' : ''}<a href="#/kabinet" data-nav="kabinet">👤 ${esc(u.name.split(' ')[0])}</a>`
+    : `<a href="#/kirish" class="btn sm" style="color:#fff">Kirish</a>`;
+}
+$('#menuToggle').onclick = () => $('#nav').classList.toggle('open');
+$('#themeBtn').onclick = toggleTheme;
+
+// ---------- qidiruv paneli (bosh sahifa va qidiruv sahifasida) ----------
+function searchBoxHtml(value = '') {
+  return `<form class="search-box" id="searchForm" autocomplete="off">
+    <input id="searchInput" name="q" placeholder="Dori nomi yoki simptom: paratsetamol, нурофен, bosh og'rig'i..." value="${esc(value)}">
+    <button type="button" class="icon-btn" id="voiceBtn" title="Ovoz bilan qidirish">🎤</button>
+    <button type="button" class="icon-btn" id="photoBtn" title="Rasm orqali qidirish">📷</button>
+    <button class="btn">🔍 Qidirish</button>
+    <div class="suggest" id="suggest" hidden></div>
+  </form>`;
+}
+function bindSearchBox() {
+  const form = $('#searchForm'), input = $('#searchInput'), box = $('#suggest');
+  let timer, sel = -1;
+  form.onsubmit = e => { e.preventDefault(); const q = input.value.trim(); if (q) location.hash = '#/qidiruv?q=' + encodeURIComponent(q); };
+  input.oninput = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const q = input.value.trim();
+      if (q.length < 2) { box.hidden = true; return; }
+      const list = await api('/api/suggest?q=' + encodeURIComponent(q)).catch(() => []);
+      sel = -1;
+      box.innerHTML = list.map(m => `<a href="#/dori/${m.id}"><span>💊 ${esc(m.name)}</span><small>${esc(m.category)}</small></a>`).join('');
+      box.hidden = !list.length;
+    }, 180);
+  };
+  input.onkeydown = e => {
+    const items = $$('a', box);
+    if (box.hidden || !items.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      items.forEach((a, i) => a.classList.toggle('sel', i === sel));
+    } else if (e.key === 'Enter' && sel >= 0) { e.preventDefault(); location.hash = items[sel].getAttribute('href'); }
+  };
+  document.addEventListener('click', e => { if (!form.contains(e.target)) box.hidden = true; });
+  $('#photoBtn').onclick = openPhotoSearch;
+  $('#voiceBtn').onclick = () => voiceSearch(input, form);
+}
+
+function voiceSearch(input, form) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return toast("Brauzeringiz ovozli qidiruvni qo'llab-quvvatlamaydi (Chrome'da ishlaydi)", 'err');
+  const rec = new SR();
+  rec.lang = 'uz-UZ'; rec.interimResults = false;
+  toast('🎤 Gapiring... (dori nomini ayting)');
+  rec.onresult = e => { input.value = e.results[0][0].transcript; form.requestSubmit(); };
+  rec.onerror = () => toast('Ovoz tanilmadi, qayta urinib ko\'ring', 'err');
+  rec.start();
+}
+
+// ---------- rasm orqali qidiruv (OCR — brauzerning o'zida) ----------
+function openPhotoSearch() {
+  const m = modal('📷 Rasm orqali dori qidirish', `
+    <p class="muted" style="margin-top:0">Dori qutisi yoki blisterini nomi aniq ko'rinadigan qilib suratga oling. Yozuv avtomatik o'qiladi.</p>
+    <label class="photo-drop" id="drop">
+      <input type="file" accept="image/*" capture="environment" id="photoInput" hidden>
+      <div style="font-size:42px">📸</div><b>Rasmni tanlang yoki suratga oling</b><div class="small">yoki shu yerga tashlang</div>
+    </label>
+    <div id="ocrArea"></div>`);
+  const input = $('#photoInput', m.el), drop = $('#drop', m.el);
+  input.onchange = () => input.files[0] && runOcr(input.files[0], m);
+  drop.ondragover = e => { e.preventDefault(); drop.style.borderColor = 'var(--brand)'; };
+  drop.ondrop = e => { e.preventDefault(); e.dataTransfer.files[0] && runOcr(e.dataTransfer.files[0], m); };
+}
+
+function prepareImage(file) {
+  // kattalashtirish + kulrang + kontrast: OCR aniqligini oshiradi
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(2, 1600 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = img.width * k; c.height = img.height * k;
+      const ctx = c.getContext('2d');
+      ctx.filter = 'grayscale(1) contrast(1.5)';
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      resolve({ canvas: c, url: img.src });
+    };
+    img.onerror = () => reject(new Error('Rasmni ochib bo\'lmadi'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+async function runOcr(file, m) {
+  const area = $('#ocrArea', m.el);
+  $('#drop', m.el).hidden = true;
+  try {
+    const { canvas, url } = await prepareImage(file);
+    area.innerHTML = `<img src="${url}" class="photo-preview"><div class="muted" id="ocrStatus">Yozuv o'qilmoqda...</div><div class="progress"><div id="ocrBar"></div></div>`;
+    if (!window.Tesseract) throw new Error("OCR kutubxonasi yuklanmadi (internetni tekshiring)");
+    const { data } = await Tesseract.recognize(canvas, 'eng+rus', {
+      logger: l => { if (l.status === 'recognizing text') { const bar = $('#ocrBar', m.el); if (bar) bar.style.width = Math.round(l.progress * 100) + '%'; } },
+    });
+    const text = data.text.replace(/\s+/g, ' ').trim();
+    area.innerHTML = `<img src="${url}" class="photo-preview">
+      <label>Rasmdan o'qilgan matn (kerak bo'lsa tuzating):</label>
+      <div class="row" style="margin-bottom:12px"><input id="ocrText" value="${esc(text)}"><button class="btn" id="ocrSearch" style="flex:0">Qidirish</button></div>
+      <div id="ocrResults"></div>`;
+    const search = async () => {
+      const q = $('#ocrText', m.el).value.trim();
+      if (!q) return;
+      const res = await api(`/api/search?source=rasm&q=${encodeURIComponent(q)}`);
+      $('#ocrResults', m.el).innerHTML = res.results.length
+        ? `<b>Topilgan dorilar:</b>` + res.results.slice(0, 6).map(r => `
+            <a class="offer" href="#/dori/${r.id}" data-close style="color:inherit">
+              <div><h4>💊 ${esc(r.name)}</h4><div class="small muted">${esc(r.category)}</div></div>
+              <div class="price">${r.min_price ? money(r.min_price) + 'dan' : '<span class="badge gray">mavjud emas</span>'}</div></a>`).join('')
+        : `<div class="notice">Rasmdan dori nomi aniqlanmadi. Nomini qo'lda yozing yoki yorug'roq, yaqinroq rasm oling.</div>`;
+    };
+    $('#ocrSearch', m.el).onclick = search;
+    $('#ocrText', m.el).onkeydown = e => e.key === 'Enter' && search();
+    if (text) search(); else $('#ocrResults', m.el).innerHTML = `<div class="notice">Rasmda yozuv topilmadi. Boshqa rasm tanlang yoki nomini yozing.</div>`;
+  } catch (e) {
+    area.innerHTML = `<div class="notice">${esc(e.message)}</div>`;
+    $('#drop', m.el).hidden = false;
+  }
+}
+
+// ---------- kartochkalar ----------
+function medCard(m) {
+  return `<a class="card med-card" href="#/dori/${m.id}">
+    <div class="thumb">${m.image ? `<img src="${esc(m.image)}" alt="">` : medEmoji(m.category)}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="badge">${esc(m.category)}</span>${m.prescription ? '<span class="badge red">📄 Retsept</span>' : ''}</div>
+    <h3>${esc(m.name)}</h3>
+    <p>${esc(m.purpose)}</p>
+    <div style="margin-top:auto;display:flex;justify-content:space-between;align-items:center">
+      ${m.min_price ? `<span class="price">${money(m.min_price)}<small class="muted" style="font-weight:500">dan</small></span><span class="small muted">${m.pharmacies} dorixonada</span>`
+                    : `<span class="badge gray">Hozir mavjud emas</span>`}
+    </div></a>`;
+}
+
+// ---------- bosh sahifa ----------
+async function homePage() {
+  const [popular, cats] = await Promise.all([api('/api/medicines/popular'), api('/api/categories')]);
+  app.innerHTML = `
+  <section class="hero"><div class="container">
+    <h1>Kerakli dorini tez toping —<br>eng yaqin va arzon dorixonada</h1>
+    <p>Dori nomini yozing, ovoz bilan ayting yoki qutisini suratga oling. Qaysi dorixonada bor, narxi qancha va qanday borish — hammasi bir joyda.</p>
+    ${searchBoxHtml()}
+    <div class="hero-actions">
+      <button class="btn" id="heroPhoto">📷 Rasm orqali topish</button>
+      <a class="btn" href="#/dorixonalar">📍 Yaqin dorixonalar</a>
+      <a class="btn" href="#/katalog">📚 Dorilar katalogi</a>
+    </div>
+  </div></section>
+
+  <section class="section"><div class="container">
+    <h2>Kategoriyalar</h2>
+    <div class="chips">${cats.map(c => `<a class="chip" href="#/katalog?cat=${encodeURIComponent(c.category)}">${medEmoji(c.category)} ${esc(c.category)} <span class="muted">${c.count}</span></a>`).join('')}</div>
+  </div></section>
+
+  <section class="section" style="padding-top:0"><div class="container">
+    <h2>🔥 Ko'p qidirilgan dorilar</h2>
+    <div class="grid">${popular.map(medCard).join('')}</div>
+  </div></section>
+
+  <section class="section"><div class="container">
+    <h2>Qanday ishlaydi?</h2>
+    <div class="steps">
+      <div class="card step"><div class="num">🔍</div><h3>1. Qidiring</h3><p>Nomini yozing (lotin/kirill, xato bo'lsa ham), ovoz bilan ayting yoki rasmini yuklang.</p></div>
+      <div class="card step"><div class="num">📖</div><h3>2. Tushuning</h3><p>Dori nima uchun ichilishi, qanday qabul qilinishi va kimlarga mumkin emasligini o'qing.</p></div>
+      <div class="card step"><div class="num">📍</div><h3>3. Dorixonani tanlang</h3><p>Narxlarni solishtiring, eng yaqin ochiq dorixonani xaritada ko'ring va yo'nalish oling.</p></div>
+      <div class="card step"><div class="num">🛒</div><h3>4. Bron qiling</h3><p>Dorini oldindan bron qiling — tayyor bo'lganda Telegram orqali xabar olasiz.</p></div>
+    </div>
+  </div></section>
+
+  <section class="section" style="padding-top:0"><div class="container">
+    <div class="card" style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;background:linear-gradient(120deg,#229ed9,#1c7fb4);color:#fff;border:0">
+      <div style="font-size:54px">🤖</div>
+      <div style="flex:1;min-width:240px"><h2 style="margin:0 0 4px">Telegram botimiz ham bor!</h2>
+        <p style="margin:0;opacity:.92">Botga dori nomini yoki rasmini yuboring, joylashuvingizni ulashing — eng yaqin dorixonani ko'rsatadi. Dori ichish vaqtini ham eslatib turadi.</p></div>
+      <a class="btn" style="background:#fff;color:#1c7fb4" id="botLink" href="#/kabinet?tab=telegram">Botni ochish</a>
+    </div>
+  </div></section>`;
+  bindSearchBox();
+  $('#heroPhoto').onclick = openPhotoSearch;
+  api('/api/config').then(c => { if (c.bot_username) $('#botLink').href = 'https://t.me/' + c.bot_username; }).catch(() => {});
+}
+
+// ---------- qidiruv natijalari ----------
+async function searchPage(q, source) {
+  const res = await api(`/api/search?q=${encodeURIComponent(q)}${source ? '&source=' + source : ''}`);
+  app.innerHTML = `<div class="container">
+    <div style="margin:24px 0">${searchBoxHtml(q)}</div>
+    <div class="page-title"><h1>"${esc(q)}" bo'yicha: ${res.results.length} ta natija</h1></div>
+    ${res.results.length ? `<div class="grid">${res.results.map(medCard).join('')}</div>`
+      : `<div class="card empty"><div class="big">🔍</div><h2>Hech narsa topilmadi</h2>
+          <p>Nomini boshqacha yozib ko'ring (masalan, "paratsetamol" yoki "парацетамол"), yoki rasm orqali qidiring.</p>
+          <a class="btn" href="#/katalog">Katalogni ko'rish</a></div>`}
+  </div>`;
+  bindSearchBox();
+}
+
+// ---------- katalog ----------
+async function catalogPage(cat) {
+  const [cats, meds] = await Promise.all([api('/api/categories'), api('/api/medicines' + (cat ? '?category=' + encodeURIComponent(cat) : ''))]);
+  app.innerHTML = `<div class="container">
+    <div class="page-title"><h1>📚 Dorilar katalogi</h1><span class="muted">${meds.length} ta dori</span></div>
+    <div class="chips" style="margin-bottom:18px">
+      <a class="chip ${!cat ? 'active' : ''}" href="#/katalog">Barchasi</a>
+      ${cats.map(c => `<a class="chip ${c.category === cat ? 'active' : ''}" href="#/katalog?cat=${encodeURIComponent(c.category)}">${esc(c.category)}</a>`).join('')}
+    </div>
+    <div class="grid">${meds.map(medCard).join('')}</div></div>`;
+}
+
+// ---------- dori sahifasi ----------
+async function medicinePage(id) {
+  const m = await api(`/api/medicines/${id}?${Geo.qs()}`);
+  const geo = Geo.get();
+  const minPrice = Math.min(...m.offers.map(o => o.price));
+  let sortBy = geo ? 'distance' : 'price', onlyOpen = false;
+
+  app.innerHTML = `<div class="container">
+    <div class="card" style="margin-top:24px">
+      <div class="med-head">
+        <div class="med-img">${m.image ? `<img src="${esc(m.image)}" alt="">` : medEmoji(m.category)}</div>
+        <div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+            <span class="badge">${esc(m.category)}</span>
+            ${m.prescription ? '<span class="badge red">📄 Retsept bilan beriladi</span>' : '<span class="badge blue">Retseptsiz</span>'}
+          </div>
+          <h1>${esc(m.name)}</h1>
+          <div class="muted">${esc(m.form)}${m.manufacturer ? ' · ' + esc(m.manufacturer) : ''}</div>
+          <div class="muted small" style="margin-top:4px">Ta'sir qiluvchi modda: <b>${esc(m.active_ingredient)}</b></div>
+          <div style="margin:16px 0;display:flex;gap:14px;align-items:baseline;flex-wrap:wrap">
+            ${m.offers.length ? `<span class="price" style="font-size:26px">${money(minPrice)}<small class="muted" style="font-size:15px;font-weight:500">dan</small></span>
+              <span class="muted">${m.offers.length} ta dorixonada mavjud</span>` : '<span class="badge gray">Hozir hech bir dorixonada yo\'q</span>'}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn" id="favBtn">${m.favorite ? '❤️ Sevimlilarda' : '🤍 Sevimlilarga'}</button>
+            <button class="btn ghost" id="shareBtn">🔗 Ulashish</button>
+            <button class="btn ghost" id="remindBtn">⏰ Eslatma qo'yish</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="info-grid">
+      <div class="card main"><h3>🎯 Nima uchun ichiladi?</h3><p>${esc(m.purpose)}</p></div>
+      <div class="card"><h3>💡 Qanday qabul qilinadi</h3><p>${esc(m.usage)}</p></div>
+      <div class="card"><h3>⚠️ Nojo'ya ta'sirlari</h3><p>${esc(m.side_effects || "Ma'lumot yo'q")}</p></div>
+      <div class="card"><h3>⛔ Kimlarga mumkin emas</h3><p>${esc(m.contraindications || "Ma'lumot yo'q")}</p></div>
+    </div>
+    <div class="notice" style="margin-top:14px">⚕️ Bu ma'lumot qisqacha tushuncha uchun. Dorini ichishdan oldin yo'riqnomani o'qing va shifokor yoki farmatsevt bilan maslahatlashing.</div>
+
+    <div class="page-title"><h2 style="margin:0">🏥 Qaysi dorixonalarda bor?</h2></div>
+    ${m.offers.length ? `<div class="split">
+      <div class="card list-card">
+        <div class="toolbar">
+          <button class="chip" data-sort="price">💰 Arzonroq</button>
+          <button class="chip" data-sort="distance">📍 Yaqinroq</button>
+          <label class="check small"><input type="checkbox" id="onlyOpen"> Faqat hozir ochiq</label>
+        </div>
+        <div id="offers" class="scroll-list"></div>
+      </div>
+      <div class="map tall" id="map"></div>
+    </div>` : `<div class="card empty"><div class="big">😔</div><p>Bu dori hozircha hech bir dorixonada mavjud emas. Quyidagi o'xshash dorilarni ko'ring yoki shifokordan muqobilini so'rang.</p></div>`}
+
+    ${m.analogs.length ? `<div class="section"><h2>🔄 O'xshash va muqobil dorilar</h2><div class="grid">${m.analogs.map(medCard).join('')}</div></div>` : ''}
+  </div>`;
+
+  $('#favBtn').onclick = async () => {
+    if (!Auth.user) return goLogin();
+    try {
+      await api(`/api/me/favorites/${m.id}`, { method: m.favorite ? 'DELETE' : 'POST' });
+      m.favorite = !m.favorite;
+      $('#favBtn').textContent = m.favorite ? '❤️ Sevimlilarda' : '🤍 Sevimlilarga';
+      toast(m.favorite ? "Sevimlilarga qo'shildi" : 'Sevimlilardan olindi', 'ok');
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  $('#shareBtn').onclick = async () => {
+    const data = { title: m.name, text: `${m.name} — ${m.purpose}`, url: location.href };
+    if (navigator.share) navigator.share(data).catch(() => {});
+    else { await navigator.clipboard.writeText(location.href); toast('Havola nusxalandi', 'ok'); }
+  };
+  $('#remindBtn').onclick = () => reminderModal(m.name);
+  if (!m.offers.length) return;
+
+  currentMap = makeMap($('#map'));
+  const markers = {};
+  const bounds = [];
+  m.offers.forEach(o => {
+    const kind = o.price === minPrice ? 'best' : o.open_now ? '' : 'closed';
+    markers[o.id] = L.marker([o.lat, o.lng], { icon: pinIcon(kind) }).addTo(currentMap)
+      .bindPopup(`<b>${esc(o.name)}</b><br>${money(o.price)} · ${hours(o)}<br>${esc(o.address)}<br><a href="${routeLinks(o.lat, o.lng).google}" target="_blank">🧭 Yo'nalish</a>`);
+    bounds.push([o.lat, o.lng]);
+  });
+  if (geo) { L.marker([geo.lat, geo.lng], { icon: pinIcon('me', '🧍') }).addTo(currentMap).bindPopup('Siz shu yerdasiz'); bounds.push([geo.lat, geo.lng]); }
+  currentMap.fitBounds(bounds, { padding: [40, 40], maxZoom: 14 });
+
+  const renderOffers = () => {
+    let list = m.offers.filter(o => !onlyOpen || o.open_now);
+    list.sort(sortBy === 'distance' && geo ? (a, b) => a.distance - b.distance : (a, b) => a.price - b.price);
+    $$('[data-sort]').forEach(b => b.classList.toggle('active', b.dataset.sort === sortBy));
+    $('#offers').innerHTML = list.length ? list.map(o => `
+      <div class="offer" data-id="${o.id}">
+        <div>
+          <h4>${esc(o.name)} ${o.price === minPrice ? '<span class="best">★ ENG ARZON</span>' : ''}</h4>
+          <div class="small muted">📍 ${esc(o.address)}${o.distance != null ? ` · <b>${kmText(o.distance)}</b>` : ''}</div>
+          <div class="small muted">🕒 ${hours(o)} ${openBadge(o)} ${o.delivery ? '<span class="badge blue">🚚 Yetkazish</span>' : ''} · ${o.quantity} dona</div>
+        </div>
+        <div class="price">${money(o.price)}</div>
+        <div class="actions">
+          <button class="btn sm orange" data-reserve="${o.id}">🛒 Bron qilish</button>
+          <a class="btn sm light" href="${routeLinks(o.lat, o.lng).google}" target="_blank">🧭 Google</a>
+          <a class="btn sm light" href="${routeLinks(o.lat, o.lng).yandex}" target="_blank">🧭 Yandex</a>
+          <a class="btn sm ghost" href="tel:${esc(o.phone.replace(/\s/g, ''))}">📞</a>
+          <a class="btn sm ghost" href="#/dorixona/${o.id}">ℹ️</a>
+        </div>
+      </div>`).join('') : '<div class="empty">Hozir ochiq dorixona yo\'q</div>';
+    $$('.offer').forEach(el => el.onclick = e => {
+      if (e.target.closest('a,button')) return;
+      const mk = markers[el.dataset.id];
+      currentMap.setView(mk.getLatLng(), 15); mk.openPopup();
+      $$('.offer').forEach(x => x.classList.toggle('hl', x === el));
+    });
+    $$('[data-reserve]').forEach(b => b.onclick = () => reserveModal(m, m.offers.find(o => o.id == b.dataset.reserve)));
+  };
+  $$('[data-sort]').forEach(b => b.onclick = async () => {
+    if (b.dataset.sort === 'distance' && !Geo.get()) {
+      try { await Geo.request(); toast('Joylashuv aniqlandi', 'ok'); return medicinePage(id); }
+      catch (e) { return toast(e.message, 'err'); }
+    }
+    sortBy = b.dataset.sort; renderOffers();
+  });
+  $('#onlyOpen').onchange = e => { onlyOpen = e.target.checked; renderOffers(); };
+  renderOffers();
+}
+
+function goLogin() {
+  toast('Avval tizimga kiring', 'err');
+  location.hash = '#/kirish?next=' + encodeURIComponent(location.hash);
+}
+
+function reserveModal(m, o) {
+  if (!Auth.user) return goLogin();
+  const md = modal('🛒 Dorini bron qilish', `
+    <div class="card" style="margin-bottom:14px;box-shadow:none"><b>${esc(m.name)}</b><div class="muted small">${esc(o.name)} · ${esc(o.address)}</div>
+      <div class="small muted">🕒 ${hours(o)} · Mavjud: ${o.quantity} dona</div></div>
+    ${m.prescription ? '<div class="notice" style="margin-bottom:12px">📄 Bu dori retsept bilan beriladi — olishga borganda retseptni olib boring.</div>' : ''}
+    <form id="resForm">
+      <div class="field"><label>Soni</label><input type="number" name="quantity" min="1" max="${Math.min(10, o.quantity)}" value="1"></div>
+      <div class="field"><label>Izoh (ixtiyoriy)</label><input name="note" placeholder="Masalan: soat 18:00 da boraman"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px"><span>Jami:</span><span class="price" id="total">${money(o.price)}</span></div>
+      <button class="btn block">Bronni tasdiqlash</button>
+    </form>`);
+  const f = $('#resForm', md.el);
+  f.quantity.oninput = () => $('#total', md.el).textContent = money(o.price * (parseInt(f.quantity.value) || 1));
+  f.onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const r = await api('/api/me/reservations', { method: 'POST', body: { ...formData(f), pharmacy_id: o.id, medicine_id: m.id } });
+      md.close();
+      toast(`Bron #${r.id} qabul qilindi!`, 'ok');
+      location.hash = '#/kabinet?tab=bronlar';
+    } catch (err) { toast(err.message, 'err'); }
+  };
+}
+
+function reminderModal(name = '') {
+  if (!Auth.user) return goLogin();
+  const md = modal("⏰ Dori ichish eslatmasi", `
+    <p class="muted" style="margin-top:0">Har kuni belgilangan vaqtda Telegram orqali eslatma keladi (Kabinet → Telegram bo'limida botni ulang).</p>
+    <form id="remForm">
+      <div class="field"><label>Dori nomi</label><input name="medicine_name" value="${esc(name)}" required></div>
+      <div class="row"><div class="field"><label>Vaqt</label><input type="time" name="time" value="08:00" required></div>
+      <div class="field"><label>Izoh</label><input name="note" placeholder="Ovqatdan keyin, 1 tabletka"></div></div>
+      <button class="btn block">Saqlash</button>
+    </form>`);
+  $('#remForm', md.el).onsubmit = async e => {
+    e.preventDefault();
+    try { await api('/api/me/reminders', { method: 'POST', body: formData(e.target) }); md.close(); toast("Eslatma qo'shildi", 'ok'); if (parseHash().parts[0] === 'kabinet') router(); }
+    catch (err) { toast(err.message, 'err'); }
+  };
+}
+
+// ---------- dorixonalar xaritasi ----------
+async function pharmaciesPage() {
+  let list = await api('/api/pharmacies?' + Geo.qs());
+  const f = { open: false, is24: false, delivery: false, q: '' };
+  app.innerHTML = `<div class="container">
+    <div class="page-title"><h1>📍 Dorixonalar xaritasi</h1>
+      <button class="btn" id="locBtn">🎯 Mening joylashuvim</button></div>
+    <div class="split">
+      <div class="card list-card">
+        <div class="toolbar">
+          <input id="phQ" placeholder="Nomi yoki tuman..." style="flex:1;min-width:150px;padding:8px 12px">
+          <button class="chip" data-f="open">🟢 Hozir ochiq</button>
+          <button class="chip" data-f="is24">🌙 24/7</button>
+          <button class="chip" data-f="delivery">🚚 Yetkazish</button>
+        </div>
+        <div id="phList" class="scroll-list"></div>
+      </div>
+      <div class="map tall" id="map"></div>
+    </div></div>`;
+  currentMap = makeMap($('#map'));
+  const layer = L.layerGroup().addTo(currentMap);
+  let meMarker = null;
+  const draw = () => {
+    const q = f.q.toLowerCase();
+    const shown = list.filter(p => (!f.open || p.open_now) && (!f.is24 || p.is24) && (!f.delivery || p.delivery)
+      && (!q || (p.name + p.district + p.address).toLowerCase().includes(q)));
+    layer.clearLayers();
+    const markers = {};
+    shown.forEach(p => {
+      markers[p.id] = L.marker([p.lat, p.lng], { icon: pinIcon(p.open_now ? '' : 'closed', '🏥') }).addTo(layer)
+        .bindPopup(`<b>${esc(p.name)}</b><br>${esc(p.address)}<br>🕒 ${hours(p)} · ${p.medicines} xil dori<br><a href="#/dorixona/${p.id}">Batafsil</a> · <a href="${routeLinks(p.lat, p.lng).google}" target="_blank">🧭 Yo'nalish</a>`);
+    });
+    $$('[data-f]').forEach(b => b.classList.toggle('active', f[b.dataset.f]));
+    $('#phList').innerHTML = shown.length ? shown.map(p => `
+      <div class="offer" data-id="${p.id}">
+        <div><h4>🏥 ${esc(p.name)}</h4>
+          <div class="small muted">📍 ${esc(p.address)}, ${esc(p.district)}${p.distance != null ? ` · <b>${kmText(p.distance)}</b>` : ''}</div>
+          <div class="small muted">🕒 ${hours(p)} ${openBadge(p)} ${p.delivery ? '<span class="badge blue">🚚</span>' : ''} · ${p.medicines} xil dori</div></div>
+        <div></div>
+        <div class="actions">
+          <a class="btn sm" href="#/dorixona/${p.id}">Dorilari</a>
+          <a class="btn sm light" href="${routeLinks(p.lat, p.lng).google}" target="_blank">🧭 Yo'nalish</a>
+          <a class="btn sm ghost" href="tel:${esc(p.phone.replace(/\s/g, ''))}">📞 ${esc(p.phone)}</a>
+        </div></div>`).join('') : '<div class="empty">Mos dorixona topilmadi</div>';
+    $$('#phList .offer').forEach(el => el.onclick = e => {
+      if (e.target.closest('a,button')) return;
+      const mk = markers[el.dataset.id]; currentMap.setView(mk.getLatLng(), 15); mk.openPopup();
+    });
+  };
+  const showMe = g => {
+    if (meMarker) meMarker.remove();
+    meMarker = L.marker([g.lat, g.lng], { icon: pinIcon('me', '🧍') }).addTo(currentMap).bindPopup('Siz shu yerdasiz');
+    const near = list[0];
+    currentMap.fitBounds([[g.lat, g.lng], ...(near ? [[near.lat, near.lng]] : [])], { padding: [60, 60], maxZoom: 15 });
+  };
+  $$('[data-f]').forEach(b => b.onclick = () => { f[b.dataset.f] = !f[b.dataset.f]; draw(); });
+  $('#phQ').oninput = e => { f.q = e.target.value; draw(); };
+  $('#locBtn').onclick = async () => {
+    try {
+      const g = await Geo.request();
+      list = await api('/api/pharmacies?' + Geo.qs());
+      draw(); showMe(g);
+      toast(`Eng yaqin: ${list[0].name} (${kmText(list[0].distance)})`, 'ok');
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  draw();
+  if (Geo.get()) showMe(Geo.get());
+  else currentMap.fitBounds(list.map(p => [p.lat, p.lng]), { padding: [30, 30] });
+}
+
+// ---------- bitta dorixona ----------
+async function pharmacyPage(id) {
+  const p = await api(`/api/pharmacies/${id}?${Geo.qs()}`);
+  app.innerHTML = `<div class="container">
+    <div class="page-title"><h1>🏥 ${esc(p.name)}</h1>${openBadge(p)}</div>
+    <div class="split">
+      <div class="card">
+        <p>📍 <b>Manzil:</b> ${esc(p.address)}, ${esc(p.district)} tumani${p.distance != null ? ` <span class="badge">${kmText(p.distance)}</span>` : ''}</p>
+        <p>📞 <b>Telefon:</b> <a href="tel:${esc(p.phone.replace(/\s/g, ''))}">${esc(p.phone)}</a></p>
+        <p>🕒 <b>Ish vaqti:</b> ${hours(p)}</p>
+        <p>🚚 <b>Yetkazib berish:</b> ${p.delivery ? 'Bor' : "Yo'q"}</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a class="btn" href="${routeLinks(p.lat, p.lng).google}" target="_blank">🧭 Google Maps</a>
+          <a class="btn light" href="${routeLinks(p.lat, p.lng).yandex}" target="_blank">🧭 Yandex Maps</a>
+        </div>
+      </div>
+      <div class="map" id="map" style="height:300px"></div>
+    </div>
+    <div class="page-title"><h2 style="margin:0">💊 Mavjud dorilar (${p.stock.length})</h2>
+      <input id="stQ" placeholder="Dori qidirish..." style="max-width:260px"></div>
+    <div class="card list-card table-wrap"><table><thead><tr><th>Dori</th><th>Kategoriya</th><th>Narx</th><th>Holat</th></tr></thead>
+      <tbody id="stBody"></tbody></table></div></div>`;
+  currentMap = makeMap($('#map'), [p.lat, p.lng], 15);
+  L.marker([p.lat, p.lng], { icon: pinIcon('', '🏥') }).addTo(currentMap).bindPopup(esc(p.name)).openPopup();
+  const draw = q => $('#stBody').innerHTML = p.stock.filter(s => !q || s.name.toLowerCase().includes(q.toLowerCase())).map(s => `
+    <tr><td><a href="#/dori/${s.id}"><b>${esc(s.name)}</b></a><div class="small muted">${esc(s.form)}</div></td><td>${esc(s.category)}</td>
+    <td class="price">${money(s.price)}</td><td>${s.quantity > 0 ? `<span class="badge">Bor (${s.quantity})</span>` : '<span class="badge gray">Tugagan</span>'}</td></tr>`).join('');
+  $('#stQ').oninput = e => draw(e.target.value);
+  draw('');
+}
+
+// ---------- kirish / ro'yxatdan o'tish ----------
+function authPage(next) {
+  if (Auth.user) { location.hash = next || '#/kabinet'; return; }
+  let mode = 'login';
+  const render = () => {
+    app.innerHTML = `<div class="container"><div class="card auth-box">
+      <div class="tabs"><button data-m="login" class="${mode === 'login' ? 'active' : ''}">Kirish</button><button data-m="register" class="${mode === 'register' ? 'active' : ''}">Ro'yxatdan o'tish</button></div>
+      <form id="authForm">
+        ${mode === 'register' ? '<div class="field"><label>Ismingiz</label><input name="name" required placeholder="Ism Familiya"></div>' : ''}
+        <div class="field"><label>Telefon raqam</label><input name="phone" required placeholder="+998 90 123 45 67" inputmode="tel"></div>
+        <div class="field"><label>Parol</label><input name="password" type="password" required minlength="6" placeholder="Kamida 6 belgi"></div>
+        <button class="btn block">${mode === 'login' ? 'Kirish' : "Ro'yxatdan o'tish"}</button>
+      </form>
+      <p class="small muted" style="text-align:center;margin-bottom:0">Hisob orqali dorilarni bron qilish, sevimlilar va eslatmalardan foydalanasiz.</p>
+    </div></div>`;
+    $$('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; render(); });
+    $('#authForm').onsubmit = async e => {
+      e.preventDefault();
+      try {
+        const r = await api('/api/auth/' + mode, { method: 'POST', body: formData(e.target) });
+        Auth.set(r.token, r.user);
+        toast(`Xush kelibsiz, ${r.user.name}!`, 'ok');
+        location.hash = next || '#/kabinet';
+      } catch (err) { toast(err.message, 'err'); }
+    };
+  };
+  render();
+}
+
+// ---------- shaxsiy kabinet ----------
+const STATUS = { yangi: ['🕐 Yangi', 'yellow'], tayyor: ['✅ Tayyor', ''], 'olib ketildi': ['📦 Olib ketildi', 'blue'], bekor: ['❌ Bekor', 'gray'] };
+async function cabinetPage(tab) {
+  if (!Auth.user) { location.hash = '#/kirish?next=' + encodeURIComponent('#/kabinet'); return; }
+  const me = await api('/api/auth/me');
+  Auth.set(Auth.token, me);
+  const tabs = [['bronlar', '📋 Bronlarim'], ['sevimlilar', '❤️ Sevimlilar'], ['eslatmalar', '⏰ Eslatmalar'], ['telegram', '🤖 Telegram'], ['profil', '👤 Profil']];
+  app.innerHTML = `<div class="container">
+    <div class="page-title"><h1>Salom, ${esc(me.name)}! 👋</h1>${me.role === 'admin' ? '<a class="btn" href="/admin.html">⚙️ Admin panel</a>' : ''}</div>
+    <div class="tabs">${tabs.map(([k, t]) => `<button data-tab="${k}" class="${k === tab ? 'active' : ''}">${t}</button>`).join('')}</div>
+    <div id="tabBody"><div class="spinner"></div></div></div>`;
+  $$('[data-tab]').forEach(b => b.onclick = () => location.hash = '#/kabinet?tab=' + b.dataset.tab);
+  const body = $('#tabBody');
+
+  if (tab === 'bronlar') {
+    const list = await api('/api/me/reservations');
+    body.innerHTML = list.length ? `<div class="card list-card table-wrap"><table>
+      <thead><tr><th>#</th><th>Dori</th><th>Dorixona</th><th>Soni</th><th>Summa</th><th>Holat</th><th>Sana</th><th></th></tr></thead><tbody>
+      ${list.map(r => `<tr><td>${r.id}</td><td><a href="#/dori/${r.medicine_id}"><b>${esc(r.medicine)}</b></a></td>
+        <td>${esc(r.pharmacy)}<div class="small muted">${esc(r.address)}</div></td><td>${r.quantity}</td><td class="price">${money(r.price)}</td>
+        <td><span class="badge ${STATUS[r.status]?.[1]}">${STATUS[r.status]?.[0] || r.status}</span></td><td class="small">${esc(r.created_at)}</td>
+        <td style="white-space:nowrap"><a class="btn sm light" href="${routeLinks(r.lat, r.lng).google}" target="_blank">🧭</a>
+          ${['yangi', 'tayyor'].includes(r.status) ? `<button class="btn sm ghost" data-cancel="${r.id}">Bekor qilish</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>` : `<div class="card empty"><div class="big">📋</div><p>Hali bronlar yo'q. Dorini toping va «Bron qilish» tugmasini bosing.</p><a class="btn" href="#/">Dori qidirish</a></div>`;
+    $$('[data-cancel]').forEach(b => b.onclick = async () => {
+      if (!await confirmBox('Bronni bekor qilasizmi?')) return;
+      try { await api(`/api/me/reservations/${b.dataset.cancel}/cancel`, { method: 'POST' }); toast('Bron bekor qilindi'); router(); } catch (e) { toast(e.message, 'err'); }
+    });
+  }
+
+  if (tab === 'sevimlilar') {
+    const list = await api('/api/me/favorites');
+    body.innerHTML = list.length ? `<div class="grid">${list.map(medCard).join('')}</div>`
+      : `<div class="card empty"><div class="big">🤍</div><p>Sevimli dorilar yo'q. Dori sahifasida «Sevimlilarga» tugmasini bosing.</p></div>`;
+  }
+
+  if (tab === 'eslatmalar') {
+    const list = await api('/api/me/reminders');
+    body.innerHTML = `<div class="card">
+      ${!me.telegram ? `<div class="notice" style="margin-bottom:14px">Eslatmalar Telegram orqali keladi. <a href="#/kabinet?tab=telegram"><b>Botni ulang →</b></a></div>` : ''}
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h3 style="margin:0">Dori ichish jadvali</h3><button class="btn sm" id="addRem">+ Eslatma</button></div>
+      ${list.length ? `<table><tbody>${list.map(r => `<tr><td style="font-size:20px;width:80px"><b>${r.time}</b></td>
+        <td><b>${esc(r.medicine_name)}</b><div class="small muted">${esc(r.note)}</div></td>
+        <td style="width:120px"><label class="check"><input type="checkbox" data-toggle="${r.id}" ${r.active ? 'checked' : ''}> Faol</label></td>
+        <td style="width:60px"><button class="btn sm ghost" data-del="${r.id}">🗑</button></td></tr>`).join('')}</tbody></table>`
+        : '<p class="muted">Hali eslatma yo\'q.</p>'}</div>`;
+    $('#addRem').onclick = () => reminderModal();
+    $$('[data-toggle]').forEach(c => c.onchange = () => api(`/api/me/reminders/${c.dataset.toggle}`, { method: 'PATCH', body: { active: c.checked } }).then(() => toast('Saqlandi', 'ok')));
+    $$('[data-del]').forEach(b => b.onclick = async () => { await api(`/api/me/reminders/${b.dataset.del}`, { method: 'DELETE' }); router(); });
+  }
+
+  if (tab === 'telegram') {
+    const cfg = await api('/api/config');
+    body.innerHTML = `<div class="card" style="max-width:640px">
+      <h3 style="margin-top:0">🤖 Telegram bot</h3>
+      ${me.telegram ? `<p><span class="badge">✅ Ulangan</span> Bronlar holati va dori eslatmalari Telegramga keladi.</p>
+          <button class="btn ghost" id="unlink">Uzib qo'yish</button>`
+        : `<p class="muted">Botni ulasangiz: bron tayyor bo'lganda xabar olasiz, dori ichish vaqtini eslatib turadi, botda ham dori qidira olasiz.</p>
+          ${cfg.bot_username ? '' : '<div class="notice" style="margin-bottom:12px">Bot hozircha sozlanmagan (administrator .env faylida BOT_TOKEN ni kiritishi kerak).</div>'}
+          <button class="btn" id="getCode">🔑 Ulash kodini olish</button><div id="codeBox" style="margin-top:14px"></div>`}
+    </div>`;
+    if ($('#unlink')) $('#unlink').onclick = async () => { await api('/api/me/telegram-unlink', { method: 'POST' }); toast('Uzildi'); router(); };
+    if ($('#getCode')) $('#getCode').onclick = async () => {
+      const r = await api('/api/me/telegram-code', { method: 'POST' });
+      $('#codeBox').innerHTML = `<div class="card" style="box-shadow:none;text-align:center">
+        <div class="muted">Sizning kodingiz:</div><div style="font-size:38px;font-weight:800;letter-spacing:6px">${r.code}</div>
+        ${r.bot_username ? `<a class="btn" href="https://t.me/${r.bot_username}?start=${r.code}" target="_blank">Telegramda ochish va ulash</a>
+          <p class="small muted">Yoki @${r.bot_username} botiga shu kodni yuboring. Keyin sahifani yangilang.</p>` : ''}</div>`;
+    };
+  }
+
+  if (tab === 'profil') {
+    body.innerHTML = `<div class="card" style="max-width:520px"><form id="profForm">
+      <div class="field"><label>Ism</label><input name="name" value="${esc(me.name)}"></div>
+      <div class="field"><label>Telefon</label><input value="${esc(me.phone)}" disabled></div>
+      <h4>Parolni o'zgartirish</h4>
+      <div class="row"><div class="field"><label>Eski parol</label><input type="password" name="old_password"></div>
+      <div class="field"><label>Yangi parol</label><input type="password" name="new_password" minlength="6"></div></div>
+      <div class="row"><button class="btn">Saqlash</button><button type="button" class="btn danger" id="logout">Chiqish</button></div>
+    </form></div>`;
+    $('#profForm').onsubmit = async e => {
+      e.preventDefault();
+      try { const u = await api('/api/me', { method: 'PATCH', body: formData(e.target) }); Auth.set(Auth.token, u); toast('Saqlandi', 'ok'); router(); }
+      catch (err) { toast(err.message, 'err'); }
+    };
+    $('#logout').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }).catch(() => {}); Auth.clear(); location.hash = '#/'; };
+  }
+}
+
+router();

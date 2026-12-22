@@ -16,6 +16,6 @@
     "tesseract.js": "^7.0.0"
   },
   "engines": {
-    "node": ">=22.13"
+    "node": "24.x"
   }
 }

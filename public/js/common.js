@@ -32,7 +32,7 @@ function toast(msg, type = '') {
 function modal(title, html, { wide = false } = {}) {
   const bg = document.createElement('div');
   bg.className = 'modal-bg';
-  bg.innerHTML = `<div class="modal ${wide ? 'wide' : ''}"><div class="modal-head"><h2>${title}</h2><button class="icon-btn" data-close>✕</button></div><div class="modal-body">${html}</div></div>`;
+  bg.innerHTML = `<div class="modal ${wide ? 'wide' : ''}"><div class="modal-head"><h2>${title}</h2><button class="icon-btn" data-close><i data-i=x></i></button></div><div class="modal-body">${html}</div></div>`;
   const close = () => { bg.remove(); document.removeEventListener('keydown', onKey); };
   const onKey = e => e.key === 'Escape' && close();
   bg.addEventListener('click', e => { if (e.target === bg || e.target.closest('[data-close]')) close(); });
@@ -47,6 +47,7 @@ function confirmBox(text) {
     $('[data-yes]', m.el).onclick = () => { m.close(); resolve(true); };
   });
 }
+const plain = html => String(html).replace(/<[^>]*>/g, '').trim(); // matnli joylar uchun (option, title)
 const formData = form => Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]));
 
 function fileToDataUrl(file, maxSize = 900) {
@@ -71,7 +72,7 @@ function makeMap(el, center = TASHKENT, zoom = 12) {
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
   return map;
 }
-function pinIcon(kind = '', emoji = '💊') {
+function pinIcon(kind = '', emoji = '<i data-i=pill></i>') {
   return L.divIcon({ className: '', html: `<div class="pin ${kind}"><span>${emoji}</span></div>`, iconSize: [30, 30], iconAnchor: [15, 30], popupAnchor: [0, -28] });
 }
 const routeLinks = (lat, lng) => ({
@@ -79,7 +80,7 @@ const routeLinks = (lat, lng) => ({
   yandex: `https://yandex.uz/maps/?rtext=~${lat},${lng}&rtt=auto`,
 });
 const hours = p => p.is24 ? '24/7' : `${p.open_time}–${p.close_time}`;
-const openBadge = p => p.open_now ? '<span class="badge">🟢 Ochiq</span>' : '<span class="badge gray">🔴 Yopiq</span>';
+const openBadge = p => p.open_now ? '<span class="badge"><i data-i=circle-dot></i> Ochiq</span>' : '<span class="badge gray"><i data-i=circle-dot></i> Yopiq</span>';
 const kmText = d => d == null ? '' : d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(1)} km`;
 
 // ---------- joylashuv ----------
@@ -98,7 +99,7 @@ const Geo = {
 };
 
 // ---------- reyting yulduzlari ----------
-const stars = (r, n) => r ? `<span class="rating" title="${n} ta baho">⭐ ${r}${n != null ? ` <small>(${n})</small>` : ''}</span>` : '';
+const stars = (r, n) => r ? `<span class="rating" title="${n} ta baho"><i data-i=star></i> ${r}${n != null ? ` <small>(${n})</small>` : ''}</span>` : '';
 
 // ---------- brauzerda saqlanadigan ro'yxatlar ----------
 function storedList(key, max) {

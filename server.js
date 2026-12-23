@@ -17,6 +17,11 @@ const UPLOADS = process.env.DATA_DIR ? path.join(DATA_DIR, 'uploads') : path.joi
 fs.mkdirSync(UPLOADS, { recursive: true });
 
 app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.use((_req, res, next) => { // oddiy xavfsizlik sarlavhalari
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'SAMEORIGIN', 'Referrer-Policy': 'strict-origin-when-cross-origin' });
+  next();
+});
 app.use(express.json({ limit: '6mb' }));
 app.use('/uploads', express.static(UPLOADS));
 app.use((req, _res, next) => { req.body ??= {}; next(); });
@@ -24,7 +29,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 // ---------- yordamchilar ----------
 const wrap = fn => (req, res) => {
-  try { const r = fn(req, res); if (r !== undefined && !res.headersSent) res.json(r); }
+  try { const r = fn(req, res); if (!res.headersSent) res.json(r ?? null); } // javobsiz qolib ketmasin
   catch (e) { console.error(e); res.status(e.status || 500).json({ error: e.status ? e.message : 'Server xatosi' }); }
 };
 const fail = (status, message) => { const e = new Error(message); e.status = status; throw e; };
@@ -56,7 +61,8 @@ function decoratePharmacy(p, c) {
 function auth(req, _res, next) {
   const token = (req.headers.authorization || '').replace('Bearer ', '');
   if (token) {
-    req.user = db.prepare(`SELECT u.id, u.name, u.phone, u.role, u.telegram_chat_id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?`).get(token);
+    req.user = db.prepare(`SELECT u.id, u.name, u.phone, u.role, u.telegram_chat_id FROM sessions s JOIN users u ON u.id = s.user_id
+      WHERE s.token = ? AND s.created_at > datetime('now','localtime','-60 days')`).get(token); // sessiya 60 kun amal qiladi
     req.token = token;
   }
   next();
@@ -240,7 +246,8 @@ app.get('/api/me/reservations', needUser, wrap(req =>
   db.prepare(reservationsSql + ' WHERE r.user_id = ? ORDER BY r.id DESC').all(req.user.id)));
 
 app.post('/api/me/reservations', needUser, wrap(req => {
-  const pid = int(req.body.pharmacy_id), mid = int(req.body.medicine_id), qty = Math.max(1, Math.min(10, int(req.body.quantity) || 1));
+  const pid = int(req.body.pharmacy_id), mid = int(req.body.medicine_id), qty = Math.max(1, int(req.body.quantity) || 1);
+  if (qty > 10) fail(400, "Bir martada ko'pi bilan 10 dona bron qilish mumkin");
   const s = db.prepare('SELECT * FROM stock WHERE pharmacy_id = ? AND medicine_id = ?').get(pid, mid);
   if (!s || s.quantity < qty) fail(400, 'Bu dorixonada yetarli miqdorda dori yo\'q');
   const active = db.prepare("SELECT COUNT(*) AS c FROM reservations WHERE user_id = ? AND status IN ('yangi','tayyor')").get(req.user.id).c;
@@ -374,6 +381,7 @@ admin.post('/pharmacies', wrap(req => {
   return db.prepare('SELECT * FROM pharmacies WHERE id = ?').get(r.lastInsertRowid);
 }));
 admin.put('/pharmacies/:id', wrap(req => {
+  if (!db.prepare('SELECT 1 FROM pharmacies WHERE id = ?').get(int(req.params.id))) fail(404, 'Dorixona topilmadi');
   const p = phFromBody(req.body);
   db.prepare(`UPDATE pharmacies SET ${Object.keys(p).map(k => k + ' = ?')} WHERE id = ?`).run(...Object.values(p), int(req.params.id));
   return db.prepare('SELECT * FROM pharmacies WHERE id = ?').get(int(req.params.id));
@@ -386,6 +394,7 @@ admin.get('/stock', wrap(req => db.prepare(`SELECT s.*, m.name AS medicine, p.na
 admin.put('/stock', wrap(req => {
   const pid = int(req.body.pharmacy_id), mid = int(req.body.medicine_id), price = int(req.body.price), qty = Math.max(0, int(req.body.quantity));
   if (!pid || !mid) fail(400, 'Dorixona va dorini tanlang');
+  if (!db.prepare('SELECT 1 FROM pharmacies WHERE id = ?').get(pid) || !db.prepare('SELECT 1 FROM medicines WHERE id = ?').get(mid)) fail(404, 'Dorixona yoki dori topilmadi');
   if (price <= 0) fail(400, 'Narxni kiriting');
   const before = db.prepare('SELECT quantity FROM stock WHERE pharmacy_id = ? AND medicine_id = ?').get(pid, mid);
   if (qty > 0 && !(before?.quantity > 0)) notifyArrival(pid, mid, price);

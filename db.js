@@ -324,6 +324,18 @@ function addMissingMedicines() {
       'Achishish, allergiya.',
       "Qon kasalliklari, 4 haftagacha chaqaloqlar, homiladorlik.", 1, 6000],
   ];
+  const { ALIASES, MEDS } = require('./meds_extra');
+  extra.push(...MEDS);
+  // mavjud dorilarga yangi brend nomlarini qo'shish (takrorlanmasdan)
+  const getA = db.prepare('SELECT aliases FROM medicines WHERE name = ?');
+  const setA = db.prepare('UPDATE medicines SET aliases = ? WHERE name = ?');
+  for (const [name, more] of Object.entries(ALIASES)) {
+    const row = getA.get(name); if (!row) continue;
+    const list = String(row.aliases || '').split(',').map(x => x.trim()).filter(Boolean);
+    const have = new Set(list.map(x => x.toLowerCase()));
+    const add = more.split(',').map(x => x.trim()).filter(x => x && !have.has(x.toLowerCase()));
+    if (add.length) setA.run([...list, ...add].join(', '), name);
+  }
   const exists = db.prepare('SELECT 1 FROM medicines WHERE name = ?');
   const insM = db.prepare(`INSERT INTO medicines (name, aliases, active_ingredient, category, form, manufacturer, purpose, usage, side_effects, contraindications, prescription)
     VALUES (?,?,?,?,?,'Turli ishlab chiqaruvchilar',?,?,?,?,?)`);

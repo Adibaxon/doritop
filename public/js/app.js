@@ -113,55 +113,97 @@ function openPhotoSearch() {
   drop.ondrop = e => { e.preventDefault(); e.dataTransfer.files[0] && runOcr(e.dataTransfer.files[0], m); };
 }
 
-function prepareImage(file) {
-  // kattalashtirish + kulrang + kontrast: OCR aniqligini oshiradi
+function loadImage(file) {
   return new Promise((resolve, reject) => {
     const img = new Image();
-    img.onload = () => {
-      const k = Math.min(2, 1600 / Math.max(img.width, img.height));
-      const c = document.createElement('canvas');
-      c.width = img.width * k; c.height = img.height * k;
-      const ctx = c.getContext('2d');
-      ctx.filter = 'grayscale(1) contrast(1.5)';
-      ctx.drawImage(img, 0, 0, c.width, c.height);
-      resolve({ canvas: c, url: img.src });
-    };
-    img.onerror = () => reject(new Error('Rasmni ochib bo\'lmadi'));
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Rasmni ochib bo'lmadi. JPG yoki PNG rasm tanlang."));
     img.src = URL.createObjectURL(file);
   });
+}
+
+// Rasmning bir nechta varianti: oddiy, kontrastli, teskari rang (oq yozuv qora fonda), 90° burilgan.
+// OCR har biridan o'qib ko'radi — birinchi dori topilgan variantda to'xtaydi.
+function imageVariant(img, kind) {
+  const k = Math.min(2.5, 1800 / Math.max(img.width, img.height));
+  const w = Math.round(img.width * k), h = Math.round(img.height * k);
+  const rot = kind === 'rot90' || kind === 'rot270';
+  const c = document.createElement('canvas');
+  c.width = rot ? h : w; c.height = rot ? w : h;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.filter = kind === 'plain' ? 'grayscale(1)' : kind === 'invert' ? 'grayscale(1) invert(1) contrast(1.6)' : 'grayscale(1) contrast(1.8)';
+  if (rot) { ctx.translate(c.width / 2, c.height / 2); ctx.rotate((kind === 'rot90' ? 1 : -1) * Math.PI / 2); ctx.drawImage(img, -w / 2, -h / 2, w, h); }
+  else ctx.drawImage(img, 0, 0, w, h);
+  return c;
+}
+
+let ocrWorker = null;
+async function getOcrWorker(onProgress) {
+  if (!window.Tesseract) throw new Error("Rasm o'qish kutubxonasi yuklanmadi — internetni tekshirib, sahifani yangilang.");
+  if (!ocrWorker) {
+    ocrWorker = Tesseract.createWorker('eng+rus', 1, { logger: l => window.__ocrProgress && window.__ocrProgress(l) });
+    ocrWorker = await ocrWorker;
+  }
+  window.__ocrProgress = onProgress;
+  return ocrWorker;
+}
+
+const searchApi = (q, source) => api(`/api/search?q=${encodeURIComponent(q)}${source ? '&source=' + source : ''}`);
+
+function didYouMeanHtml(list) {
+  return list && list.length ? `<div class="dym">Balki siz shuni qidirgandirsiz: ${list.map(m => `<a href="#/dori/${m.id}" data-close>${esc(m.name)}</a>`).join('')}</div>` : '';
 }
 
 async function runOcr(file, m) {
   const area = $('#ocrArea', m.el);
   $('#drop', m.el).hidden = true;
   try {
-    const { canvas, url } = await prepareImage(file);
-    area.innerHTML = `<img src="${url}" class="photo-preview"><div class="muted" id="ocrStatus">Yozuv o'qilmoqda...</div><div class="progress"><div id="ocrBar"></div></div>`;
-    if (!window.Tesseract) throw new Error("OCR kutubxonasi yuklanmadi (internetni tekshiring)");
-    const { data } = await Tesseract.recognize(canvas, 'eng+rus', {
-      logger: l => { if (l.status === 'recognizing text') { const bar = $('#ocrBar', m.el); if (bar) bar.style.width = Math.round(l.progress * 100) + '%'; } },
-    });
-    const text = data.text.replace(/\s+/g, ' ').trim();
+    const img = await loadImage(file);
+    const url = img.src;
+    area.innerHTML = `<img src="${url}" class="photo-preview"><div class="muted" id="ocrStatus">Rasm o'qish dasturi yuklanmoqda (birinchi marta ~10 soniya)...</div><div class="progress"><div id="ocrBar"></div></div>`;
+    const status = t => { const el = $('#ocrStatus', m.el); if (el) el.textContent = t; };
+    const bar = p => { const el = $('#ocrBar', m.el); if (el) el.style.width = Math.round(p * 100) + '%'; };
+    const kinds = ['contrast', 'plain', 'invert', 'rot90', 'rot270'];
+    let step = 0;
+    const worker = await getOcrWorker(l => { if (l.status === 'recognizing text') bar((step + l.progress) / kinds.length); });
+    let found = null, bestText = '';
+    for (; step < kinds.length; step++) {
+      status(`Yozuv o'qilmoqda... (${step + 1}/${kinds.length} urinish)`);
+      const { data } = await worker.recognize(imageVariant(img, kinds[step]));
+      // ishonchsiz (shovqin) so'zlarni tashlab yuboramiz
+      const words = (data.words || []).filter(w => w.confidence >= 45 && /[A-Za-zА-Яа-яЁё]{3,}/.test(w.text)).map(w => w.text);
+      const text = (words.length ? words.join(' ') : data.text).replace(/\s+/g, ' ').trim().slice(0, 200);
+      if (text.length > bestText.length) bestText = text;
+      if (!text) continue;
+      const res = await searchApi(text, 'rasm');
+      if (res.results.length) { found = { text, res }; break; }
+    }
+    bar(1);
+    const text = found ? found.text : bestText;
     area.innerHTML = `<img src="${url}" class="photo-preview">
       <label>Rasmdan o'qilgan matn (kerak bo'lsa tuzating):</label>
-      <div class="row" style="margin-bottom:12px"><input id="ocrText" value="${esc(text)}"><button class="btn" id="ocrSearch" style="flex:0">Qidirish</button></div>
+      <div class="row" style="margin-bottom:12px"><input id="ocrText" value="${esc(text)}" placeholder="Dori nomini yozing"><button class="btn" id="ocrSearch" style="flex:0">Qidirish</button></div>
       <div id="ocrResults"></div>`;
-    const search = async () => {
-      const q = $('#ocrText', m.el).value.trim();
-      if (!q) return;
-      const res = await api(`/api/search?source=rasm&q=${encodeURIComponent(q)}`);
+    const show = res => {
       $('#ocrResults', m.el).innerHTML = res.results.length
         ? `<b>Topilgan dorilar:</b>` + res.results.slice(0, 6).map(r => `
             <a class="offer" href="#/dori/${r.id}" data-close style="color:inherit">
               <div><h4><i data-i=pill></i> ${esc(r.name)}</h4><div class="small muted">${esc(r.category)}</div></div>
               <div class="price">${r.min_price ? money(r.min_price) + 'dan' : '<span class="badge gray">mavjud emas</span>'}</div></a>`).join('')
-        : `<div class="notice">Rasmdan dori nomi aniqlanmadi. Nomini qo'lda yozing yoki yorug'roq, yaqinroq rasm oling.</div>`;
+        : `<div class="notice">Rasmdan dori nomi aniqlanmadi. Yuqoridagi maydonga nomini qo'lda yozing yoki dori <b>nomi yozilgan tomonini</b> yaqindan, yorug' joyda suratga oling.</div>${didYouMeanHtml(res.suggestions)}`;
+    };
+    const search = async () => {
+      const q = $('#ocrText', m.el).value.trim();
+      if (q) show(await searchApi(q, 'rasm'));
     };
     $('#ocrSearch', m.el).onclick = search;
     $('#ocrText', m.el).onkeydown = e => e.key === 'Enter' && search();
-    if (text) search(); else $('#ocrResults', m.el).innerHTML = `<div class="notice">Rasmda yozuv topilmadi. Boshqa rasm tanlang yoki nomini yozing.</div>`;
+    if (found) show(found.res);
+    else if (text) search();
+    else $('#ocrResults', m.el).innerHTML = `<div class="notice">Rasmda yozuv topilmadi. Dori qutisining nomi yozilgan tomonini yaqindan suratga oling yoki nomini yozing.</div>`;
   } catch (e) {
-    area.innerHTML = `<div class="notice">${esc(e.message)}</div>`;
+    console.error(e);
+    area.innerHTML = `<div class="notice">${esc(e.message || 'Rasmni o\'qishda xatolik')}. Dori nomini qidiruv maydoniga yozib ko'ring.</div>`;
     $('#drop', m.el).hidden = false;
   }
 }
@@ -248,12 +290,13 @@ async function homePage() {
 
 // ---------- qidiruv natijalari ----------
 async function searchPage(q, source) {
-  const res = await api(`/api/search?q=${encodeURIComponent(q)}${source ? '&source=' + source : ''}`);
+  const res = await searchApi(q, source);
   app.innerHTML = `<div class="container">
     <div style="margin:24px 0">${searchBoxHtml(q)}</div>
     <div class="page-title"><h1>"${esc(q)}" bo'yicha: ${res.results.length} ta natija</h1></div>
     ${res.results.length ? `<div class="grid">${res.results.map(medCard).join('')}</div>`
       : `<div class="card empty"><div class="big"><i data-i=search></i></div><h2>Hech narsa topilmadi</h2>
+          ${didYouMeanHtml(res.suggestions)}
           <p>Nomini boshqacha yozib ko'ring (masalan, "paratsetamol" yoki "парацетамол"), yoki rasm orqali qidiring.</p>
           <a class="btn" href="#/katalog">Katalogni ko'rish</a></div>`}
   </div>`;

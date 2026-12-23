@@ -330,3 +330,8 @@ h1 .ic, h2 .ic, h3 .ic { color: var(--brand); vertical-align: -0.15em; }
   .v-step { animation: none; }
   body { background: #fff; }
 }
+
+/* "Balki siz shuni qidirgandirsiz" */
+.dym { margin: 12px 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; color: var(--muted); }
+.dym a { padding: 6px 14px; border-radius: 999px; background: var(--brand-soft, #e3f5ef); color: var(--brand, #0f9d78); font-weight: 600; text-decoration: none; }
+.dym a:hover { filter: brightness(.95); }

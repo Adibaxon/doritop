@@ -1,6 +1,6 @@
 // Telegram bot (kutubxonasiz, Telegram Bot API + long polling)
 const { db } = require('./db');
-const { searchMedicines } = require('./search');
+const { searchMedicines, didYouMean } = require('./search');
 const { nowHM, todayStr, isOpenNow, distanceKm } = require('./utils');
 
 let TOKEN = '', API = '', botName = '', running = false, offset = 0;
@@ -49,7 +49,9 @@ async function sendSearch(chatId, text, source = 'bot') {
   const res = searchMedicines(text, { limit: 8, ocr: source === 'rasm' });
   db.prepare('INSERT INTO searches (query, source, found) VALUES (?,?,?)').run(String(text).slice(0, 120), source === 'rasm' ? 'bot-rasm' : 'bot', res.length);
   if (!res.length) {
-    return send(chatId, `😔 "<b>${esc(String(text).slice(0, 60))}</b>" bo'yicha dori topilmadi.\nNomini boshqacha yozib ko'ring yoki qutining nomi aniq ko'ringan rasmini yuboring.`);
+    const dym = didYouMean(text);
+    const kb = dym.length ? { reply_markup: { inline_keyboard: dym.map(m => [{ text: `💊 ${m.name}`, callback_data: `m:${m.id}` }]) } } : {};
+    return send(chatId, `😔 "<b>${esc(String(text).slice(0, 60))}</b>" bo'yicha dori topilmadi.\n${dym.length ? 'Balki siz shulardan birini qidirgandirsiz:' : "Nomini boshqacha yozib ko'ring yoki qutining nomi aniq ko'ringan rasmini yuboring."}`, kb);
   }
   const rows = res.map(m => {
     const s = db.prepare('SELECT MIN(price) p FROM stock WHERE medicine_id = ? AND quantity > 0').get(m.id).p;
@@ -132,7 +134,7 @@ async function ocr(buffer) {
     const { createWorker } = require('tesseract.js');
     worker = await createWorker(['eng', 'rus']);
   }
-  const { data } = await worker.recognize(buffer);
+  const { data } = await worker.recognize(buffer, { rotateAuto: true });
   return data.text || '';
 }
 async function handlePhoto(chatId, photos) {

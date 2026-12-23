@@ -65,7 +65,14 @@ function searchMedicines(text, { limit = 20, ocr = false } = {}) {
     let best = 0;
     const joined = q.replace(/ /g, '');
     for (const [t, w] of tokens) best = Math.max(best, wordScore(joined, t) * w);
-    for (const qw of qWords) for (const [t, w] of tokens) best = Math.max(best, wordScore(qw, t) * w);
+    let hitWords = 0; // nechta so'z mos keldi — ko'p so'z mos kelgan dori yuqoriroq
+    for (const qw of qWords) {
+      let wb = 0;
+      for (const [t, w] of tokens) wb = Math.max(wb, wordScore(qw, t) * w);
+      if (wb >= 0.8) hitWords++;
+      best = Math.max(best, wb);
+    }
+    if (hitWords > 1) best += 0.05 * (hitWords - 1);
     // simptom / kategoriya bo'yicha (masalan "bosh ogrigi", "allergiya")
     if (!ocr && best < 0.5 && q.length >= 4) {
       const hayWords = normalize(`${m.category} ${m.purpose}`).split(' ');
@@ -80,4 +87,23 @@ function searchMedicines(text, { limit = 20, ocr = false } = {}) {
   return results.slice(0, limit);
 }
 
-module.exports = { searchMedicines, normalize };
+// Hech narsa topilmasa: yozilishi eng yaqin nomlar ("Balki siz ... ni qidirgandirsiz?")
+function didYouMean(text, limit = 4) {
+  const words = normalize(text).split(' ').filter(w => w.length >= 3);
+  if (!words.length) return [];
+  const out = [];
+  for (const m of db.prepare('SELECT id, name, aliases, category FROM medicines').all()) {
+    let best = 0;
+    for (const [t] of medTokens({ ...m, active_ingredient: '' })) {
+      for (const w of words) {
+        const a = w, b = t.slice(0, Math.max(w.length + 2, 4));
+        const sim = 1 - lev(a, b) / Math.max(a.length, b.length);
+        if (sim > best) best = sim;
+      }
+    }
+    if (best >= 0.5) out.push({ id: m.id, name: m.name, category: m.category, s: best });
+  }
+  return out.sort((a, b) => b.s - a.s).slice(0, limit).map(({ s, ...m }) => m);
+}
+
+module.exports = { searchMedicines, normalize, didYouMean };

@@ -6,7 +6,7 @@ if (fs.existsSync(path.join(__dirname, '.env'))) process.loadEnvFile(path.join(_
 
 const express = require('express');
 const { db, hashPassword, verifyPassword, DATA_DIR } = require('./db');
-const { searchMedicines } = require('./search');
+const { searchMedicines, didYouMean } = require('./search');
 const { checkInteractions } = require('./interactions');
 const { isOpenNow, distanceKm } = require('./utils');
 const bot = require('./bot');
@@ -126,7 +126,7 @@ app.get('/api/search', wrap(req => {
   const source = req.query.source === 'rasm' ? 'rasm' : 'sayt';
   const results = searchMedicines(q, { ocr: source === 'rasm' }).map(listCard);
   if (q) db.prepare('INSERT INTO searches (query, source, found) VALUES (?,?,?)').run(q.slice(0, 120), source, results.length);
-  return { query: q, results };
+  return { query: q, results, suggestions: results.length ? [] : didYouMean(q) };
 }));
 
 app.get('/api/suggest', wrap(req => {

@@ -95,6 +95,21 @@ CREATE TABLE IF NOT EXISTS searches (
   found INTEGER DEFAULT 0,
   created_at TEXT DEFAULT (datetime('now','localtime'))
 );
+CREATE TABLE IF NOT EXISTS reviews (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  pharmacy_id INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
+  rating INTEGER NOT NULL,
+  text TEXT DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now','localtime')),
+  UNIQUE (user_id, pharmacy_id)
+);
+CREATE TABLE IF NOT EXISTS stock_alerts (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  medicine_id INTEGER NOT NULL REFERENCES medicines(id) ON DELETE CASCADE,
+  created_at TEXT DEFAULT (datetime('now','localtime')),
+  PRIMARY KEY (user_id, medicine_id)
+);
 `);
 
 // ---------- Parol ----------

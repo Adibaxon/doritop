@@ -97,6 +97,22 @@ const Geo = {
   },
 };
 
+// ---------- reyting yulduzlari ----------
+const stars = (r, n) => r ? `<span class="rating" title="${n} ta baho">⭐ ${r}${n != null ? ` <small>(${n})</small>` : ''}</span>` : '';
+
+// ---------- brauzerda saqlanadigan ro'yxatlar ----------
+function storedList(key, max) {
+  const get = () => { try { return JSON.parse(localStorage.getItem(key)) || []; } catch { return []; } };
+  const set = list => localStorage.setItem(key, JSON.stringify(list.slice(0, max).map(m => ({ id: m.id, name: m.name, category: m.category }))));
+  return {
+    get, set,
+    add(m) { set([m, ...get().filter(x => x.id !== m.id)]); },
+    remove(id) { set(get().filter(x => x.id !== id)); },
+  };
+}
+const Recent = storedList('recent', 8);  // yaqinda ko'rilgan dorilar
+const Mix = storedList('mix', 10);       // moslik tekshiruvi uchun tanlanganlar
+
 // ---------- tun/kun rejimi ----------
 function applyTheme() { document.documentElement.dataset.theme = localStorage.getItem('theme') || 'light'; }
 function toggleTheme() { localStorage.setItem('theme', (localStorage.getItem('theme') || 'light') === 'light' ? 'dark' : 'light'); applyTheme(); }

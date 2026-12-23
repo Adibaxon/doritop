@@ -4,7 +4,7 @@ let adminMap = null;
 const SECTIONS = [
   ['stats', '📊', 'Statistika'], ['reservations', '🛒', 'Bronlar'], ['medicines', '💊', 'Dorilar'],
   ['pharmacies', '🏥', 'Dorixonalar'], ['stock', '📦', 'Narx va qoldiq'], ['users', '👥', 'Foydalanuvchilar'],
-  ['searches', '🔎', 'Qidiruvlar'], ['broadcast', '📢', 'Xabar yuborish'],
+  ['reviews', '⭐', 'Sharhlar'], ['searches', '🔎', 'Qidiruvlar'], ['broadcast', '📢', 'Xabar yuborish'],
 ];
 const STATUS = { yangi: ['🕐 Yangi', 'yellow'], tayyor: ['✅ Tayyor', ''], 'olib ketildi': ['📦 Olib ketildi', 'blue'], bekor: ['❌ Bekor', 'gray'] };
 
@@ -59,7 +59,7 @@ async function route() {
   const main = $('#main');
   main.onclick = null;
   main.innerHTML = '<div class="spinner"></div>';
-  try { await ({ stats, reservations, medicines, pharmacies, stock, users, searches, broadcast }[s] || stats)(main); }
+  try { await ({ stats, reservations, medicines, pharmacies, stock, users, reviews, searches, broadcast }[s] || stats)(main); }
   catch (e) { main.innerHTML = `<div class="notice">${esc(e.message)}</div>`; }
 }
 const head = (title, extra = '') => `<div class="page-title" style="margin-top:0"><h1>${title}</h1><div style="display:flex;gap:8px;flex-wrap:wrap">${extra}</div></div>`;
@@ -71,7 +71,7 @@ async function stats(main) {
   main.innerHTML = head('📊 Statistika') + `
     <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr))">
       ${[['💊', s.medicines, 'Dorilar'], ['🏥', s.pharmacies, 'Dorixonalar'], ['👥', s.users, 'Foydalanuvchilar'], ['🤖', s.telegram_users, 'Telegram ulangan'],
-         ['🛒', s.new_reservations, 'Yangi bronlar'], ['📋', s.reservations, 'Jami bronlar'], ['🔎', s.searches_today, 'Bugungi qidiruvlar']]
+         ['🛒', s.new_reservations, 'Yangi bronlar'], ['📋', s.reservations, 'Jami bronlar'], ['🔎', s.searches_today, 'Bugungi qidiruvlar'], ['⭐', s.reviews, 'Sharhlar']]
         .map(([i, v, t]) => `<div class="card stat"><span>${i} ${t}</span><b>${v}</b></div>`).join('')}
     </div>
     <div class="split" style="margin-top:18px">
@@ -86,7 +86,10 @@ async function stats(main) {
         ${s.not_found.length ? `<table><tbody>${s.not_found.map(q => `<tr><td>${esc(q.query)}</td><td style="text-align:right">${q.count} marta</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Yo\'q 👍</p>'}</div>
       <div class="card"><h3 style="margin-top:0">⚠️ Tugayotgan dorilar (5 tadan kam)</h3>
         ${s.low_stock.length ? `<table><tbody>${s.low_stock.map(l => `<tr><td>${esc(l.medicine)}</td><td class="small muted">${esc(l.pharmacy)}</td><td><span class="badge ${l.quantity ? 'yellow' : 'red'}">${l.quantity} dona</span></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Hammasi yetarli</p>'}</div>
-    </div>`;
+    </div>
+    <div class="card" style="margin-top:18px"><h3 style="margin-top:0">🔔 Mijozlar kutayotgan dorilar</h3>
+      <p class="small muted" style="margin-top:-6px">Bu dorilar hozir hech qayerda yo'q, lekin odamlar «kelganda xabar bering» deb obuna bo'lgan. «Narx va qoldiq» bo'limida qo'shsangiz, ularga Telegram orqali avtomatik xabar boradi.</p>
+      ${s.awaited.length ? `<table><tbody>${s.awaited.map(a => `<tr><td>${esc(a.name)}</td><td style="text-align:right"><b>${a.count}</b> kishi kutmoqda</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Hozircha yo\'q</p>'}</div>`;
 }
 
 // ---------- bronlar ----------
@@ -255,6 +258,23 @@ async function users(main) {
   $$('[data-del]').forEach(b => b.onclick = async () => {
     if (!await confirmBox("Foydalanuvchini o'chirasizmi?")) return;
     await api(`/api/admin/users/${b.dataset.del}`, { method: 'DELETE' }); users(main);
+  });
+}
+
+// ---------- sharhlar ----------
+async function reviews(main) {
+  const list = await api('/api/admin/reviews');
+  main.innerHTML = head('⭐ Dorixona sharhlari', `<span class="muted">${list.length} ta</span>`) +
+    `<div class="card list-card table-wrap"><table><thead><tr><th>Sana</th><th>Dorixona</th><th>Mijoz</th><th>Baho</th><th>Sharh</th><th></th></tr></thead><tbody>
+    ${list.map(r => `<tr><td class="small">${esc(r.created_at)}</td><td><b>${esc(r.pharmacy)}</b></td>
+      <td>${esc(r.user_name)}<div class="small muted">${esc(r.user_phone)}</div></td>
+      <td><span class="stars">${'★'.repeat(r.rating)}<span class="off">${'★'.repeat(5 - r.rating)}</span></span></td>
+      <td class="small">${esc(r.text) || '<span class="muted">—</span>'}</td>
+      <td><button class="btn sm ghost" data-del="${r.id}" title="Nomaqbul sharhni o'chirish">🗑</button></td></tr>`).join('')
+      || '<tr><td colspan="6" class="empty">Hali sharh yo\'q</td></tr>'}</tbody></table></div>`;
+  $$('[data-del]').forEach(b => b.onclick = async () => {
+    if (!await confirmBox("Sharhni o'chirasizmi?")) return;
+    await api(`/api/admin/reviews/${b.dataset.del}`, { method: 'DELETE' }); toast("O'chirildi"); reviews(main);
   });
 }
 

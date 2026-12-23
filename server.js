@@ -7,6 +7,7 @@ if (fs.existsSync(path.join(__dirname, '.env'))) process.loadEnvFile(path.join(_
 const express = require('express');
 const { db, hashPassword, verifyPassword, DATA_DIR } = require('./db');
 const { searchMedicines } = require('./search');
+const { checkInteractions } = require('./interactions');
 const { isOpenNow, distanceKm } = require('./utils');
 const bot = require('./bot');
 
@@ -46,8 +47,9 @@ function saveImage(dataUrl) {
   fs.writeFileSync(path.join(UPLOADS, name), Buffer.from(m[2], 'base64'));
   return '/uploads/' + name;
 }
+const ratingStmt = db.prepare('SELECT ROUND(AVG(rating), 1) AS rating, COUNT(*) AS reviews FROM reviews WHERE pharmacy_id = ?');
 function decoratePharmacy(p, c) {
-  return { ...p, open_now: isOpenNow(p), distance: c ? +distanceKm(c.lat, c.lng, p.lat, p.lng).toFixed(2) : null };
+  return { ...p, ...ratingStmt.get(p.id), open_now: isOpenNow(p), distance: c ? +distanceKm(c.lat, c.lng, p.lat, p.lng).toFixed(2) : null };
 }
 
 // ---------- autentifikatsiya ----------
@@ -159,7 +161,8 @@ app.get('/api/medicines/:id', wrap(req => {
     })
     .filter(x => x.rank).sort((a, b) => b.rank - a.rank).slice(0, 6).map(x => listCard(x.o));
   const fav = req.user ? !!db.prepare('SELECT 1 FROM favorites WHERE user_id = ? AND medicine_id = ?').get(req.user.id, m.id) : false;
-  return { ...m, prescription: !!m.prescription, offers, analogs, favorite: fav };
+  const alert = req.user ? !!db.prepare('SELECT 1 FROM stock_alerts WHERE user_id = ? AND medicine_id = ?').get(req.user.id, m.id) : false;
+  return { ...m, prescription: !!m.prescription, offers, analogs, favorite: fav, alert };
 }));
 
 app.get('/api/pharmacies', wrap(req => {
@@ -175,10 +178,20 @@ app.get('/api/pharmacies/:id', wrap(req => {
   if (!p) fail(404, 'Dorixona topilmadi');
   const stock = db.prepare(`SELECT m.id, m.name, m.category, m.form, s.price, s.quantity FROM stock s JOIN medicines m ON m.id = s.medicine_id
     WHERE s.pharmacy_id = ? ORDER BY m.name`).all(p.id);
-  return { ...decoratePharmacy(p, coords(req)), stock };
+  const reviews = db.prepare(`SELECT r.id, r.user_id, r.rating, r.text, r.created_at, u.name AS user_name FROM reviews r
+    JOIN users u ON u.id = r.user_id WHERE r.pharmacy_id = ? ORDER BY r.id DESC LIMIT 50`).all(p.id)
+    .map(r => ({ ...r, user_name: r.user_name.split(' ')[0], mine: r.user_id === req.user?.id, user_id: undefined }));
+  return { ...decoratePharmacy(p, coords(req)), stock, review_list: reviews };
 }));
 
 app.get('/api/config', wrap(() => ({ bot_username: bot.username() })));
+
+// dorilar mosligini tekshirish
+app.post('/api/interactions', wrap(req => {
+  const ids = [...new Set((Array.isArray(req.body.ids) ? req.body.ids : []).map(int).filter(Boolean))].slice(0, 10);
+  const meds = ids.map(id => db.prepare('SELECT * FROM medicines WHERE id = ?').get(id)).filter(Boolean);
+  return { medicines: meds.map(m => ({ id: m.id, name: m.name, category: m.category })), ...checkInteractions(meds) };
+}));
 
 // ---------- foydalanuvchi paneli ----------
 app.get('/api/me/favorites', needUser, wrap(req =>
@@ -189,6 +202,34 @@ app.post('/api/me/favorites/:id', needUser, wrap(req => {
 }));
 app.delete('/api/me/favorites/:id', needUser, wrap(req => {
   db.prepare('DELETE FROM favorites WHERE user_id = ? AND medicine_id = ?').run(req.user.id, int(req.params.id));
+  return { ok: true };
+}));
+
+// "kelganda xabar bering" obunalari
+app.get('/api/me/alerts', needUser, wrap(req =>
+  db.prepare('SELECT m.* FROM stock_alerts a JOIN medicines m ON m.id = a.medicine_id WHERE a.user_id = ? ORDER BY a.created_at DESC').all(req.user.id).map(listCard)));
+app.post('/api/me/alerts/:id', needUser, wrap(req => {
+  if (!db.prepare('SELECT 1 FROM medicines WHERE id = ?').get(int(req.params.id))) fail(404, 'Dori topilmadi');
+  db.prepare('INSERT OR IGNORE INTO stock_alerts (user_id, medicine_id) VALUES (?,?)').run(req.user.id, int(req.params.id));
+  return { ok: true, telegram: !!req.user.telegram_chat_id };
+}));
+app.delete('/api/me/alerts/:id', needUser, wrap(req => {
+  db.prepare('DELETE FROM stock_alerts WHERE user_id = ? AND medicine_id = ?').run(req.user.id, int(req.params.id));
+  return { ok: true };
+}));
+
+// dorixonaga baho va sharh
+app.post('/api/me/reviews', needUser, wrap(req => {
+  const pid = int(req.body.pharmacy_id), rating = int(req.body.rating);
+  if (!db.prepare('SELECT 1 FROM pharmacies WHERE id = ?').get(pid)) fail(404, 'Dorixona topilmadi');
+  if (rating < 1 || rating > 5) fail(400, 'Bahoni tanlang (1–5 yulduz)');
+  db.prepare(`INSERT INTO reviews (user_id, pharmacy_id, rating, text) VALUES (?,?,?,?)
+    ON CONFLICT(user_id, pharmacy_id) DO UPDATE SET rating = excluded.rating, text = excluded.text, created_at = datetime('now','localtime')`)
+    .run(req.user.id, pid, rating, str(req.body.text, 600));
+  return { ok: true };
+}));
+app.delete('/api/me/reviews/:pharmacyId', needUser, wrap(req => {
+  db.prepare('DELETE FROM reviews WHERE user_id = ? AND pharmacy_id = ?').run(req.user.id, int(req.params.pharmacyId));
   return { ok: true };
 }));
 
@@ -285,6 +326,9 @@ admin.get('/stats', wrap(() => {
     not_found: db.prepare(`SELECT query, COUNT(*) AS count FROM searches WHERE found = 0 GROUP BY lower(query) ORDER BY count DESC LIMIT 10`).all(),
     searches_by_day: db.prepare(`SELECT date(created_at) AS day, COUNT(*) AS count FROM searches
       WHERE created_at >= date('now','localtime','-6 days') GROUP BY day ORDER BY day`).all(),
+    awaited: db.prepare(`SELECT m.name, COUNT(*) AS count FROM stock_alerts a JOIN medicines m ON m.id = a.medicine_id
+      GROUP BY a.medicine_id ORDER BY count DESC LIMIT 10`).all(),
+    reviews: one('SELECT COUNT(*) c FROM reviews'),
   };
 }));
 
@@ -343,11 +387,23 @@ admin.put('/stock', wrap(req => {
   const pid = int(req.body.pharmacy_id), mid = int(req.body.medicine_id), price = int(req.body.price), qty = Math.max(0, int(req.body.quantity));
   if (!pid || !mid) fail(400, 'Dorixona va dorini tanlang');
   if (price <= 0) fail(400, 'Narxni kiriting');
+  const before = db.prepare('SELECT quantity FROM stock WHERE pharmacy_id = ? AND medicine_id = ?').get(pid, mid);
+  if (qty > 0 && !(before?.quantity > 0)) notifyArrival(pid, mid, price);
   db.prepare(`INSERT INTO stock (pharmacy_id, medicine_id, price, quantity, updated_at) VALUES (?,?,?,?, datetime('now','localtime'))
     ON CONFLICT(pharmacy_id, medicine_id) DO UPDATE SET price = excluded.price, quantity = excluded.quantity, updated_at = excluded.updated_at`)
     .run(pid, mid, price, qty);
   return { ok: true };
 }));
+// dori dorixonaga kelganda — kutayotganlarga Telegram orqali xabar
+function notifyArrival(pid, mid, price) {
+  const subs = db.prepare('SELECT user_id FROM stock_alerts WHERE medicine_id = ?').all(mid);
+  if (!subs.length) return;
+  const m = db.prepare('SELECT name FROM medicines WHERE id = ?').get(mid);
+  const p = db.prepare('SELECT name, address FROM pharmacies WHERE id = ?').get(pid);
+  for (const s of subs) bot.notifyUser(s.user_id, `🔔 Siz kutgan dori keldi!\n💊 ${m.name} — ${price.toLocaleString('ru')} so'm\n🏥 ${p.name}, ${p.address}`);
+  db.prepare('DELETE FROM stock_alerts WHERE medicine_id = ?').run(mid);
+}
+
 admin.delete('/stock', wrap(req => {
   db.prepare('DELETE FROM stock WHERE pharmacy_id = ? AND medicine_id = ?').run(int(req.query.pharmacy_id), int(req.query.medicine_id));
   return { ok: true };
@@ -383,6 +439,9 @@ admin.delete('/users/:id', wrap(req => {
   db.prepare('DELETE FROM users WHERE id = ?').run(int(req.params.id));
   return { ok: true };
 }));
+admin.get('/reviews', wrap(() => db.prepare(`SELECT r.*, u.name AS user_name, u.phone AS user_phone, p.name AS pharmacy FROM reviews r
+  JOIN users u ON u.id = r.user_id JOIN pharmacies p ON p.id = r.pharmacy_id ORDER BY r.id DESC LIMIT 300`).all()));
+admin.delete('/reviews/:id', wrap(req => { db.prepare('DELETE FROM reviews WHERE id = ?').run(int(req.params.id)); return { ok: true }; }));
 admin.get('/searches', wrap(() => db.prepare('SELECT * FROM searches ORDER BY id DESC LIMIT 100').all()));
 admin.post('/broadcast', wrap(req => {
   const text = str(req.body.text, 3500);

@@ -27,6 +27,7 @@ async function router() {
     else if (page === 'dorixona') await pharmacyPage(parts[1]);
     else if (page === 'kirish') authPage(params.get('next'));
     else if (page === 'kabinet') await cabinetPage(params.get('tab') || 'bronlar');
+    else if (page === 'moslik') await interactionsPage();
     else app.innerHTML = `<div class="container empty"><div class="big">🤔</div><h2>Sahifa topilmadi</h2><a class="btn" href="#/">Bosh sahifaga</a></div>`;
   } catch (e) {
     app.innerHTML = `<div class="container empty"><div class="big">⚠️</div><h2>${esc(e.message)}</h2><a class="btn" href="#/">Bosh sahifaga</a></div>`;
@@ -185,8 +186,14 @@ async function homePage() {
       <button class="btn" id="heroPhoto">📷 Rasm orqali topish</button>
       <a class="btn" href="#/dorixonalar">📍 Yaqin dorixonalar</a>
       <a class="btn" href="#/katalog">📚 Dorilar katalogi</a>
+      <a class="btn" href="#/moslik">⚖️ Dorilar mosligi</a>
     </div>
   </div></section>
+
+  ${Recent.get().length ? `<section class="section" style="padding-bottom:0"><div class="container">
+    <h2>👀 Yaqinda ko'rganlaringiz</h2>
+    <div class="chips">${Recent.get().map(r => `<a class="chip" href="#/dori/${r.id}">${medEmoji(r.category)} ${esc(r.name)}</a>`).join('')}</div>
+  </div></section>` : ''}
 
   <section class="section"><div class="container">
     <h2>Kategoriyalar</h2>
@@ -205,6 +212,12 @@ async function homePage() {
       <div class="card step"><div class="num">📖</div><h3>2. Tushuning</h3><p>Dori nima uchun ichilishi, qanday qabul qilinishi va kimlarga mumkin emasligini o'qing.</p></div>
       <div class="card step"><div class="num">📍</div><h3>3. Dorixonani tanlang</h3><p>Narxlarni solishtiring, eng yaqin ochiq dorixonani xaritada ko'ring va yo'nalish oling.</p></div>
       <div class="card step"><div class="num">🛒</div><h3>4. Bron qiling</h3><p>Dorini oldindan bron qiling — tayyor bo'lganda Telegram orqali xabar olasiz.</p></div>
+    </div>
+    <div class="steps" style="margin-top:16px">
+      <a class="card step" href="#/moslik" style="color:inherit"><div class="num">⚖️</div><h3>Dorilar mosligi</h3><p>Bir nechta dorini birga ichish xavfsizmi? Tanlang — ogohlantirishlarni ko'rsatamiz.</p></a>
+      <div class="card step"><div class="num">🔔</div><h3>Kelganda xabar</h3><p>Dori hech qayerda yo'qmi? Obuna bo'ling — dorixonaga kelishi bilan Telegramga xabar boradi.</p></div>
+      <div class="card step"><div class="num">⭐</div><h3>Dorixona reytingi</h3><p>Boshqalar baholagan dorixonani tanlang va o'zingiz ham sharh qoldiring.</p></div>
+      <div class="card step"><div class="num">📲</div><h3>Ilova kabi</h3><p>Saytni telefoningizga o'rnating — bosh ekrandan bir bosishda oching.</p></div>
     </div>
   </div></section>
 
@@ -250,6 +263,7 @@ async function catalogPage(cat) {
 // ---------- dori sahifasi ----------
 async function medicinePage(id) {
   const m = await api(`/api/medicines/${id}?${Geo.qs()}`);
+  Recent.add(m);
   const geo = Geo.get();
   const minPrice = Math.min(...m.offers.map(o => o.price));
   let sortBy = geo ? 'distance' : 'price', onlyOpen = false;
@@ -274,6 +288,8 @@ async function medicinePage(id) {
             <button class="btn" id="favBtn">${m.favorite ? '❤️ Sevimlilarda' : '🤍 Sevimlilarga'}</button>
             <button class="btn ghost" id="shareBtn">🔗 Ulashish</button>
             <button class="btn ghost" id="remindBtn">⏰ Eslatma qo'yish</button>
+            <button class="btn ghost" id="mixBtn">⚖️ Moslikni tekshirish</button>
+            ${m.offers.length ? '' : `<button class="btn orange" id="alertBtn">${m.alert ? '🔕 Obunani bekor qilish' : '🔔 Kelganda xabar bering'}</button>`}
           </div>
         </div>
       </div>
@@ -318,6 +334,18 @@ async function medicinePage(id) {
     else { await navigator.clipboard.writeText(location.href); toast('Havola nusxalandi', 'ok'); }
   };
   $('#remindBtn').onclick = () => reminderModal(m.name);
+  $('#mixBtn').onclick = () => { Mix.add(m); location.hash = '#/moslik'; };
+  if ($('#alertBtn')) $('#alertBtn').onclick = async () => {
+    if (!Auth.user) return goLogin();
+    try {
+      const r = await api(`/api/me/alerts/${m.id}`, { method: m.alert ? 'DELETE' : 'POST' });
+      m.alert = !m.alert;
+      $('#alertBtn').textContent = m.alert ? '🔕 Obunani bekor qilish' : '🔔 Kelganda xabar bering';
+      if (!m.alert) toast('Obuna bekor qilindi');
+      else if (r.telegram) toast('Dori kelishi bilan Telegramga xabar yuboramiz', 'ok');
+      else { toast('Obuna bo\'ldingiz. Xabar olish uchun Telegram botni ulang', 'ok'); }
+    } catch (e) { toast(e.message, 'err'); }
+  };
   if (!m.offers.length) return;
 
   currentMap = makeMap($('#map'));
@@ -339,7 +367,7 @@ async function medicinePage(id) {
     $('#offers').innerHTML = list.length ? list.map(o => `
       <div class="offer" data-id="${o.id}">
         <div>
-          <h4>${esc(o.name)} ${o.price === minPrice ? '<span class="best">★ ENG ARZON</span>' : ''}</h4>
+          <h4>${esc(o.name)} ${stars(o.rating, o.reviews)} ${o.price === minPrice ? '<span class="best">★ ENG ARZON</span>' : ''}</h4>
           <div class="small muted">📍 ${esc(o.address)}${o.distance != null ? ` · <b>${kmText(o.distance)}</b>` : ''}</div>
           <div class="small muted">🕒 ${hours(o)} ${openBadge(o)} ${o.delivery ? '<span class="badge blue">🚚 Yetkazish</span>' : ''} · ${o.quantity} dona</div>
         </div>
@@ -453,7 +481,7 @@ async function pharmaciesPage() {
     $$('[data-f]').forEach(b => b.classList.toggle('active', f[b.dataset.f]));
     $('#phList').innerHTML = shown.length ? shown.map(p => `
       <div class="offer" data-id="${p.id}">
-        <div><h4>🏥 ${esc(p.name)}</h4>
+        <div><h4>🏥 ${esc(p.name)} ${stars(p.rating, p.reviews)}</h4>
           <div class="small muted">📍 ${esc(p.address)}, ${esc(p.district)}${p.distance != null ? ` · <b>${kmText(p.distance)}</b>` : ''}</div>
           <div class="small muted">🕒 ${hours(p)} ${openBadge(p)} ${p.delivery ? '<span class="badge blue">🚚</span>' : ''} · ${p.medicines} xil dori</div></div>
         <div></div>
@@ -492,7 +520,7 @@ async function pharmaciesPage() {
 async function pharmacyPage(id) {
   const p = await api(`/api/pharmacies/${id}?${Geo.qs()}`);
   app.innerHTML = `<div class="container">
-    <div class="page-title"><h1>🏥 ${esc(p.name)}</h1>${openBadge(p)}</div>
+    <div class="page-title"><h1>🏥 ${esc(p.name)}</h1><div style="display:flex;gap:8px;align-items:center">${stars(p.rating, p.reviews)}${openBadge(p)}</div></div>
     <div class="split">
       <div class="card">
         <p>📍 <b>Manzil:</b> ${esc(p.address)}, ${esc(p.district)} tumani${p.distance != null ? ` <span class="badge">${kmText(p.distance)}</span>` : ''}</p>
@@ -509,7 +537,34 @@ async function pharmacyPage(id) {
     <div class="page-title"><h2 style="margin:0">💊 Mavjud dorilar (${p.stock.length})</h2>
       <input id="stQ" placeholder="Dori qidirish..." style="max-width:260px"></div>
     <div class="card list-card table-wrap"><table><thead><tr><th>Dori</th><th>Kategoriya</th><th>Narx</th><th>Holat</th></tr></thead>
-      <tbody id="stBody"></tbody></table></div></div>`;
+      <tbody id="stBody"></tbody></table></div>
+    <div class="page-title"><h2 style="margin:0">⭐ Baholar va sharhlar ${p.reviews ? `<span class="muted" style="font-size:16px">${p.rating} / 5 · ${p.reviews} ta</span>` : ''}</h2></div>
+    <div class="split">
+      <div class="card" id="revForm"></div>
+      <div class="card list-card scroll-list" style="max-height:420px">${p.review_list.length ? p.review_list.map(r => `
+        <div class="review"><div><b>${esc(r.user_name)}</b> <span class="stars">${'★'.repeat(r.rating)}<span class="off">${'★'.repeat(5 - r.rating)}</span></span>
+          <span class="small muted">${esc(r.created_at.slice(0, 10))}</span></div>${r.text ? `<p>${esc(r.text)}</p>` : ''}</div>`).join('')
+        : '<div class="empty">Hali sharh yo\'q. Birinchi bo\'lib baho bering!</div>'}</div>
+    </div></div>`;
+  const mine = p.review_list.find(r => r.mine);
+  const rf = $('#revForm');
+  if (!Auth.user) rf.innerHTML = `<h3 style="margin-top:0">Dorixonaga baho bering</h3><p class="muted">Baho qoldirish uchun tizimga kiring.</p><button class="btn" id="revLogin">Kirish</button>`;
+  else {
+    let rating = mine?.rating || 0;
+    rf.innerHTML = `<h3 style="margin-top:0">${mine ? 'Sizning bahoyingiz' : 'Dorixonaga baho bering'}</h3>
+      <div class="star-pick" id="starPick">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-star="${i}">★</button>`).join('')}</div>
+      <div class="field"><textarea id="revText" placeholder="Xizmat, narxlar, navbat haqida fikringiz (ixtiyoriy)">${esc(mine?.text || '')}</textarea></div>
+      <div class="row"><button class="btn" id="revSave">Saqlash</button>${mine ? '<button class="btn ghost" id="revDel">O\'chirish</button>' : ''}</div>`;
+    const paint = () => $$('[data-star]', rf).forEach(b => b.classList.toggle('on', +b.dataset.star <= rating));
+    $$('[data-star]', rf).forEach(b => b.onclick = () => { rating = +b.dataset.star; paint(); });
+    paint();
+    $('#revSave').onclick = async () => {
+      try { await api('/api/me/reviews', { method: 'POST', body: { pharmacy_id: p.id, rating, text: $('#revText').value } }); toast('Rahmat! Bahoyingiz saqlandi', 'ok'); router(); }
+      catch (e) { toast(e.message, 'err'); }
+    };
+    if ($('#revDel')) $('#revDel').onclick = async () => { await api(`/api/me/reviews/${p.id}`, { method: 'DELETE' }); toast("O'chirildi"); router(); };
+  }
+  if ($('#revLogin')) $('#revLogin').onclick = goLogin;
   currentMap = makeMap($('#map'), [p.lat, p.lng], 15);
   L.marker([p.lat, p.lng], { icon: pinIcon('', '🏥') }).addTo(currentMap).bindPopup(esc(p.name)).openPopup();
   const draw = q => $('#stBody').innerHTML = p.stock.filter(s => !q || s.name.toLowerCase().includes(q.toLowerCase())).map(s => `
@@ -517,6 +572,59 @@ async function pharmacyPage(id) {
     <td class="price">${money(s.price)}</td><td>${s.quantity > 0 ? `<span class="badge">Bor (${s.quantity})</span>` : '<span class="badge gray">Tugagan</span>'}</td></tr>`).join('');
   $('#stQ').oninput = e => draw(e.target.value);
   draw('');
+}
+
+// ---------- dorilar mosligi ----------
+const LEVELS = { xavfli: ['⛔ Xavfli', 'danger'], ehtiyot: ['⚠️ Ehtiyot bo\'ling', 'warn'], maslahat: ['💡 Maslahat', 'tip'] };
+async function interactionsPage() {
+  app.innerHTML = `<div class="container">
+    <div class="page-title"><h1>⚖️ Dorilar mosligini tekshirish</h1></div>
+    <p class="muted" style="margin-top:-8px">Birga ichmoqchi bo'lgan dorilaringizni qo'shing — bir xil modda takrorlanishi va xavfli birikmalar haqida ogohlantiramiz.</p>
+    <div class="card" style="margin-bottom:16px">
+      <form class="search-box" id="mixForm" autocomplete="off" style="box-shadow:none;margin:0">
+        <input id="mixInput" placeholder="Dori nomini yozing va ro'yxatdan tanlang...">
+        <div class="suggest" id="mixSuggest" hidden></div>
+      </form>
+      <div class="chips" id="mixChips" style="margin-top:12px"></div>
+      ${Auth.user ? '<button class="btn sm ghost" id="mixFav" style="margin-top:8px">❤️ Sevimlilarimni qo\'shish</button>' : ''}
+    </div>
+    <div id="mixResult"></div>
+    <div class="notice" style="margin-top:14px">⚕️ Bu tekshiruv faqat asosiy, ko'p uchraydigan holatlarni qamraydi. "Xavf topilmadi" degani 100% xavfsiz degani emas — doimo shifokor yoki farmatsevtdan so'rang.</div>
+  </div>`;
+  const input = $('#mixInput'), box = $('#mixSuggest');
+  let timer;
+  const draw = async () => {
+    const list = Mix.get();
+    $('#mixChips').innerHTML = list.length ? list.map(m => `<span class="chip active">💊 ${esc(m.name)} <button class="chip-x" data-rm="${m.id}" title="Olib tashlash">✕</button></span>`).join('')
+      + (list.length > 1 ? '<button class="chip" id="mixClear">Hammasini tozalash</button>' : '') : '<span class="muted">Hali dori tanlanmadi</span>';
+    $$('[data-rm]').forEach(b => b.onclick = () => { Mix.remove(+b.dataset.rm); draw(); });
+    if ($('#mixClear')) $('#mixClear').onclick = () => { Mix.set([]); draw(); };
+    const out = $('#mixResult');
+    if (list.length < 2) { out.innerHTML = `<div class="card empty"><div class="big">💊➕💊</div><p>Tekshirish uchun kamida 2 ta dori qo'shing.</p></div>`; return; }
+    const r = await api('/api/interactions', { method: 'POST', body: { ids: list.map(m => m.id) } });
+    out.innerHTML = (r.warnings.length ? r.warnings.map(w => `<div class="card mix ${LEVELS[w.level][1]}">
+        <div class="mix-head"><b>${LEVELS[w.level][0]}</b><span>${w.medicines.map(esc).join(' + ')}</span></div><p>${esc(w.text)}</p></div>`).join('')
+      : `<div class="card mix ok"><div class="mix-head"><b>✅ Ma'lum xavfli birikma topilmadi</b></div><p>Tanlangan dorilar orasida bizning bazamizdagi ogohlantirishlar yo'q. Baribir har bir dorining yo'riqnomasini o'qing.</p></div>`)
+      + r.notes.map(n => `<div class="card mix tip"><p>📄 ${esc(n)}</p></div>`).join('');
+  };
+  input.oninput = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const q = input.value.trim();
+      if (q.length < 2) { box.hidden = true; return; }
+      const list = await api('/api/suggest?q=' + encodeURIComponent(q)).catch(() => []);
+      box.innerHTML = list.map(m => `<a href="#" data-add='${esc(JSON.stringify(m))}'><span>💊 ${esc(m.name)}</span><small>${esc(m.category)}</small></a>`).join('');
+      box.hidden = !list.length;
+    }, 180);
+  };
+  box.onclick = e => {
+    const a = e.target.closest('[data-add]'); if (!a) return;
+    e.preventDefault();
+    Mix.add(JSON.parse(a.dataset.add)); input.value = ''; box.hidden = true; draw();
+  };
+  $('#mixForm').onsubmit = e => { e.preventDefault(); const first = $('[data-add]', box); if (first) first.click(); };
+  if ($('#mixFav')) $('#mixFav').onclick = async () => { (await api('/api/me/favorites')).forEach(m => Mix.add(m)); draw(); };
+  draw();
 }
 
 // ---------- kirish / ro'yxatdan o'tish ----------
@@ -554,7 +662,7 @@ async function cabinetPage(tab) {
   if (!Auth.user) { location.hash = '#/kirish?next=' + encodeURIComponent('#/kabinet'); return; }
   const me = await api('/api/auth/me');
   Auth.set(Auth.token, me);
-  const tabs = [['bronlar', '📋 Bronlarim'], ['sevimlilar', '❤️ Sevimlilar'], ['eslatmalar', '⏰ Eslatmalar'], ['telegram', '🤖 Telegram'], ['profil', '👤 Profil']];
+  const tabs = [['bronlar', '📋 Bronlarim'], ['sevimlilar', '❤️ Sevimlilar va kutilayotganlar'], ['eslatmalar', '⏰ Eslatmalar'], ['telegram', '🤖 Telegram'], ['profil', '👤 Profil']];
   app.innerHTML = `<div class="container">
     <div class="page-title"><h1>Salom, ${esc(me.name)}! 👋</h1>${me.role === 'admin' ? '<a class="btn" href="/admin.html">⚙️ Admin panel</a>' : ''}</div>
     <div class="tabs">${tabs.map(([k, t]) => `<button data-tab="${k}" class="${k === tab ? 'active' : ''}">${t}</button>`).join('')}</div>
@@ -579,9 +687,17 @@ async function cabinetPage(tab) {
   }
 
   if (tab === 'sevimlilar') {
-    const list = await api('/api/me/favorites');
-    body.innerHTML = list.length ? `<div class="grid">${list.map(medCard).join('')}</div>`
-      : `<div class="card empty"><div class="big">🤍</div><p>Sevimli dorilar yo'q. Dori sahifasida «Sevimlilarga» tugmasini bosing.</p></div>`;
+    const [list, alerts] = await Promise.all([api('/api/me/favorites'), api('/api/me/alerts')]);
+    body.innerHTML = (list.length ? `<div class="grid">${list.map(medCard).join('')}</div>
+        ${list.length > 1 ? '<button class="btn ghost" id="favMix" style="margin-top:14px">⚖️ Sevimlilarni birga ichish mumkinmi? Tekshirish</button>' : ''}`
+      : `<div class="card empty"><div class="big">🤍</div><p>Sevimli dorilar yo'q. Dori sahifasida «Sevimlilarga» tugmasini bosing.</p></div>`) +
+      `<h3 style="margin-top:28px">🔔 Kutayotgan dorilarim</h3>` +
+      (alerts.length ? `<div class="card list-card">${alerts.map(a => `<div class="offer"><div><h4><a href="#/dori/${a.id}">${esc(a.name)}</a></h4>
+          <div class="small muted">${a.pharmacies ? `✅ Hozir ${a.pharmacies} ta dorixonada bor` : 'Hali hech qayerda yo\'q — kelishi bilan xabar beramiz'}</div></div><div></div>
+          <div class="actions"><button class="btn sm ghost" data-unalert="${a.id}">Bekor qilish</button></div></div>`).join('')}</div>`
+        : '<p class="muted">Yo\'q. Mavjud bo\'lmagan dori sahifasida «🔔 Kelganda xabar bering» tugmasini bosing.</p>');
+    if ($('#favMix')) $('#favMix').onclick = () => { Mix.set(list.slice(0, 10)); location.hash = '#/moslik'; };
+    $$('[data-unalert]').forEach(b => b.onclick = async () => { await api(`/api/me/alerts/${b.dataset.unalert}`, { method: 'DELETE' }); router(); });
   }
 
   if (tab === 'eslatmalar') {
@@ -636,5 +752,16 @@ async function cabinetPage(tab) {
     $('#logout').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }).catch(() => {}); Auth.clear(); location.hash = '#/'; };
   }
 }
+
+// ---------- ilova sifatida o'rnatish (PWA) ----------
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+let installEvent = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; $('#installBtn').hidden = false; });
+$('#installBtn').onclick = async () => {
+  if (!installEvent) return;
+  installEvent.prompt();
+  await installEvent.userChoice.catch(() => {});
+  installEvent = null; $('#installBtn').hidden = true;
+};
 
 router();

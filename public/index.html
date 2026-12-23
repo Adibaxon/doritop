@@ -6,6 +6,9 @@
   <title>DoriTop — dorini tez va aniq toping</title>
   <meta name="description" content="Dorini nomi yoki rasmi orqali toping, eng yaqin va arzon dorixonani xaritada ko'ring.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💊</text></svg>">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#0f9d78">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="/css/style.css">
 </head>
@@ -18,6 +21,8 @@
         <a href="#/" data-nav="home">Bosh sahifa</a>
         <a href="#/katalog" data-nav="katalog">Katalog</a>
         <a href="#/dorixonalar" data-nav="dorixonalar">Dorixonalar xaritasi</a>
+        <a href="#/moslik" data-nav="moslik">Dorilar mosligi</a>
+        <button class="btn sm" id="installBtn" hidden>📲 O'rnatish</button>
         <span id="navUser"></span>
         <button class="icon-btn" id="themeBtn" title="Tun / kun rejimi">🌓</button>
       </nav>

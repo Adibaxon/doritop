@@ -196,3 +196,31 @@ tr:hover td { background: var(--brand-l); }
   .search-box input { flex: 1 1 100%; }
   .search-box .btn { flex: 1; }
 }
+
+/* reyting va sharhlar */
+.rating { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; font-weight: 700; color: #b77900; background: #fff4dc; padding: 2px 8px; border-radius: 20px; white-space: nowrap; }
+.rating small { color: var(--muted); font-weight: 500; }
+[data-theme="dark"] .rating { background: #2c2512; color: #f3c45a; }
+.review { padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.review:last-child { border-bottom: 0; }
+.review p { margin: 6px 0 0; }
+.stars { color: #f5a524; letter-spacing: 1px; }
+.stars .off { color: var(--line); }
+.star-pick { display: flex; gap: 4px; margin-bottom: 12px; }
+.star-pick button { border: 0; background: none; font-size: 34px; line-height: 1; cursor: pointer; color: var(--line); padding: 0 2px; transition: transform .1s; }
+.star-pick button.on { color: #f5a524; }
+.star-pick button:hover { transform: scale(1.15); }
+
+/* dorilar mosligi */
+.chip-x { border: 0; background: none; color: inherit; cursor: pointer; font-size: 13px; margin-left: 4px; padding: 0; opacity: .7; }
+.chip-x:hover { opacity: 1; }
+.mix { margin-bottom: 12px; border-left: 5px solid var(--line); }
+.mix p { margin: 6px 0 0; }
+.mix-head { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+.mix-head span { color: var(--muted); font-weight: 600; }
+.mix.danger { border-left-color: var(--red); } .mix.danger b { color: var(--red); }
+.mix.warn { border-left-color: var(--yellow); } .mix.warn b { color: #b77900; }
+.mix.tip { border-left-color: var(--blue); } .mix.tip b { color: var(--blue); }
+.mix.ok { border-left-color: var(--brand); } .mix.ok b { color: var(--brand); }
+a.card.step:hover { border-color: var(--brand); }
+#installBtn { margin-left: 4px; }

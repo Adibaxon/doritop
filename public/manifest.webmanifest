@@ -1,0 +1,15 @@
+{
+  "name": "DoriTop — dorini tez toping",
+  "short_name": "DoriTop",
+  "description": "Dorini nomi yoki rasmi orqali toping, eng yaqin va arzon dorixonani xaritada ko'ring.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f7f6",
+  "theme_color": "#0f9d78",
+  "lang": "uz",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

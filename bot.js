@@ -81,6 +81,7 @@ async function sendMedicine(chatId, id) {
   if (!loc) t += `\n<i>📍 Joylashuvingizni yuborsangiz, eng yaqinlarini ko'rsataman.</i>`;
   t += `\n\n⚠️ <i>Shifokor bilan maslahatlashing.</i>`;
   const kb = offers.map(o => [{ text: `🗺 ${o.name} — xaritada`, callback_data: `p:${o.id}` }]);
+  if (!offers.length) kb.push([{ text: '🔔 Kelganda xabar bering', callback_data: `al:${m.id}` }]);
   if (/^https:\/\//.test(SITE())) kb.push([{ text: '🌐 Saytda ochish / bron qilish', url: `${SITE()}/#/dori/${m.id}` }]);
   return send(chatId, t, { reply_markup: { inline_keyboard: kb } });
 }
@@ -196,6 +197,12 @@ async function onCallback(q) {
   call('answerCallbackQuery', { callback_query_id: q.id });
   if (type === 'm') return sendMedicine(chatId, +id);
   if (type === 'p') return sendPharmacy(chatId, +id);
+  if (type === 'al') {
+    const u = userByChat(chatId);
+    if (!u) return send(chatId, '🔗 Buning uchun avval hisobingizni ulang (saytda Kabinet → Telegram).');
+    db.prepare('INSERT OR IGNORE INTO stock_alerts (user_id, medicine_id) VALUES (?,?)').run(u.id, +id);
+    return send(chatId, '🔔 Yaxshi! Dori biror dorixonaga kelishi bilan shu yerga xabar yuboraman.');
+  }
   if (type === 'rd') {
     const u = userByChat(chatId);
     if (u) db.prepare('DELETE FROM reminders WHERE id = ? AND user_id = ?').run(+id, u.id);

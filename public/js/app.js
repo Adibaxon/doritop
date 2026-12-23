@@ -1,7 +1,7 @@
 // DoriTop — foydalanuvchi qismi (bir sahifali ilova, hash-routing)
 const app = $('#app');
 let currentMap = null;
-const MED_EMOJI = { 'Antibiotik': '<i data-i=shield-plus></i>', 'Allergiya': '<i data-i=flower-2></i>', 'Vitamin': '<i data-i=citrus></i>', 'Burun': '<i data-i=spray-can></i>', 'Sorbent': '<i data-i=circle-dot></i>', "Og'riq": '<i data-i=pill></i>', 'Qon bosimi': '<i data-i=heart></i>', 'Qand': '<i data-i=droplet></i>', 'Probiotik': '<i data-i=microscope></i>', 'Tinchlantiruvchi': '<i data-i=leaf></i>' };
+const MED_EMOJI = { 'Antibiotik': '<i data-i=shield-plus></i>', 'Allergiya': '<i data-i=flower-2></i>', 'Vitamin': '<i data-i=citrus></i>', 'Burun': '<i data-i=spray-can></i>', 'Sorbent': '<i data-i=circle-dot></i>', "Og'riq": '<i data-i=pill></i>', 'Qon bosimi': '<i data-i=heart></i>', 'Qand': '<i data-i=droplet></i>', 'Probiotik': '<i data-i=microscope></i>', 'Tinchlantiruvchi': '<i data-i=leaf></i>', "Ko'z": '<i data-i=eye></i>' };
 const medEmoji = cat => Object.entries(MED_EMOJI).find(([k]) => (cat || '').includes(k))?.[1] || '<i data-i=pill></i>';
 
 // ---------- marshrutlash ----------
@@ -11,6 +11,7 @@ function parseHash() {
 }
 async function router() {
   if (currentMap) { currentMap.remove(); currentMap = null; }
+  if (window.pageCleanup) { window.pageCleanup(); window.pageCleanup = null; } // masalan 3D sahnani to'xtatish
   $('#nav').classList.remove('open');
   const { parts, params } = parseHash();
   const page = parts[0] || 'home';
@@ -28,6 +29,7 @@ async function router() {
     else if (page === 'kirish') authPage(params.get('next'));
     else if (page === 'kabinet') await cabinetPage(params.get('tab') || 'bronlar');
     else if (page === 'moslik') await interactionsPage();
+    else if (page === 'korish') await visionPage();
     else app.innerHTML = `<div class="container empty"><div class="big"><i data-i=circle-question-mark></i></div><h2>Sahifa topilmadi</h2><a class="btn" href="#/">Bosh sahifaga</a></div>`;
   } catch (e) {
     app.innerHTML = `<div class="container empty"><div class="big"><i data-i=triangle-alert></i></div><h2>${esc(e.message)}</h2><a class="btn" href="#/">Bosh sahifaga</a></div>`;
@@ -190,6 +192,7 @@ async function homePage() {
       <a class="btn" href="#/dorixonalar"><i data-i=map-pin></i> Yaqin dorixonalar</a>
       <a class="btn" href="#/katalog"><i data-i=library></i> Dorilar katalogi</a>
       <a class="btn" href="#/moslik"><i data-i=scale></i> Dorilar mosligi</a>
+      <a class="btn" href="#/korish"><i data-i=eye></i> Ko'zni tekshirish</a>
     </div>
   </div></section>
 
@@ -225,6 +228,12 @@ async function homePage() {
   </div></section>
 
   <section class="section" style="padding-top:0"><div class="container">
+    <a class="card v-promo" href="#/korish">
+      <div class="v-promo-ic"><i data-i=eye></i></div>
+      <div style="flex:1;min-width:240px"><h2 style="margin:0 0 4px">Ko'rishingizni 5 daqiqada tekshiring</h2>
+        <p style="margin:0;opacity:.92">3D ko'z testi: ko'rish o'tkirligi (0.1–1.0), astigmatizm, to'r parda va rang ajratish. Natija va tavsiyalar darhol.</p></div>
+      <span class="btn" style="background:#fff;color:#0a7a5d">Ko'rishni o'lchash</span>
+    </a>
     <div class="card" style="display:flex;gap:18px;align-items:center;flex-wrap:wrap;background:linear-gradient(120deg,#229ed9,#1c7fb4);color:#fff;border:0">
       <div style="font-size:54px"><i data-i=bot></i></div>
       <div style="flex:1;min-width:240px"><h2 style="margin:0 0 4px">Telegram botimiz ham bor!</h2>

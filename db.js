@@ -300,4 +300,44 @@ function seed() {
 }
 seed();
 
+// Keyinroq qo'shilgan dorilar: bazada nomi bo'lmasa qo'shiladi (eski bazalar ham yangilanadi)
+function addMissingMedicines() {
+  const extra = [
+    ['Vizin', 'визин, visine, tetrizolin, тетризолин', 'Tetrizolin', "Ko'z tomchisi", "Ko'z tomchisi 0.05%",
+      "Ko'z qizarishi va shishini tez kamaytiradi: allergiya, charchoq, chang, tutun yoki kompyuterdan keyin.",
+      "Har bir ko'zga 1–2 tomchidan kuniga 2–3 marta. 4 kundan ortiq ishlatmang.",
+      "Ko'zda achishish, qorachiq kengayishi; uzoq ishlatilsa qizarish qaytadi.",
+      "Yopiq burchakli glaukoma, 2 yoshgacha bolalar, preparatga allergiya.", 0, 18000],
+    ["Sun'iy ko'z yoshi (gialuronat)", "хилокомод, hilo-komod, искусственная слеза, artelak, артелак, gialuron, oftagel, ko'z namlovchi", 'Natriy gialuronat', "Ko'z tomchisi", "Ko'z tomchisi 0.1%",
+      "Ko'z qurishi, kompyuterda uzoq ishlash, kontakt linza taqish va quruq havoda ko'zni namlaydi, achishish va qumdek his qilishni kamaytiradi.",
+      "Har bir ko'zga 1 tomchidan kuniga 3–5 marta yoki kerak bo'lganda.",
+      "Kam hollarda vaqtincha ko'rish xiralashuvi.",
+      'Preparatga allergiya.', 0, 45000],
+    ['Taufon', 'тауфон, taufon, taurin, таурин', 'Taurin', "Ko'z tomchisi", "Ko'z tomchisi 4%",
+      "Ko'z to'qimalarida modda almashinuvini yaxshilaydi: ko'z charchashi, katarakta va shox parda shikastlarida yordamchi vosita.",
+      "1–2 tomchidan kuniga 2–4 marta, kurs muddatini shifokor belgilaydi.",
+      'Allergik reaksiya.',
+      '18 yoshgacha tavsiya etilmaydi, preparatga allergiya.', 0, 25000],
+    ["Levomitsetin (ko'z tomchisi)", 'левомицетин, levomycetin, xloramfenikol, хлорамфеникол', 'Xloramfenikol', "Ko'z tomchisi", "Ko'z tomchisi 0.25%",
+      "Bakterial ko'z yallig'lanishi (kon'yunktivit, blefarit): ko'z yiringlashi va qizarishida.",
+      "Faqat shifokor tavsiyasi bilan: odatda 1 tomchidan kuniga 3 marta.",
+      'Achishish, allergiya.',
+      "Qon kasalliklari, 4 haftagacha chaqaloqlar, homiladorlik.", 1, 6000],
+  ];
+  const exists = db.prepare('SELECT 1 FROM medicines WHERE name = ?');
+  const insM = db.prepare(`INSERT INTO medicines (name, aliases, active_ingredient, category, form, manufacturer, purpose, usage, side_effects, contraindications, prescription)
+    VALUES (?,?,?,?,?,'Turli ishlab chiqaruvchilar',?,?,?,?,?)`);
+  const insS = db.prepare('INSERT OR IGNORE INTO stock (pharmacy_id, medicine_id, price, quantity) VALUES (?,?,?,?)');
+  const phIds = db.prepare('SELECT id FROM pharmacies ORDER BY id').all().map(r => r.id);
+  extra.forEach(([name, ...rest], n) => {
+    if (exists.get(name)) return;
+    const base = rest.pop();
+    const id = insM.run(name, ...rest).lastInsertRowid;
+    phIds.forEach((pid, i) => { // har dorixonada emas: taxminan uchdan ikkisida
+      if ((i + n) % 3 !== 2) insS.run(pid, id, Math.round(base * (0.9 + ((i * 7 + n * 3) % 5) * 0.06) / 500) * 500, 5 + ((i * 11 + n * 5) % 30));
+    });
+  });
+}
+addMissingMedicines();
+
 module.exports = { db, hashPassword, verifyPassword, DATA_DIR };

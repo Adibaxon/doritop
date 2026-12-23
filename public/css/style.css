@@ -335,3 +335,10 @@ h1 .ic, h2 .ic, h3 .ic { color: var(--brand); vertical-align: -0.15em; }
 .dym { margin: 12px 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; color: var(--muted); }
 .dym a { padding: 6px 14px; border-radius: 999px; background: var(--brand-soft, #e3f5ef); color: var(--brand, #0f9d78); font-weight: 600; text-decoration: none; }
 .dym a:hover { filter: brightness(.95); }
+
+/* dorixonalar xaritasi: hamkor / boshqa dorixona belgilari */
+.legend { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; white-space: nowrap; font-size: 14px; }
+.legend .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
+.legend .dot.g { background: var(--brand, #0f9d78); }
+.legend .dot.s { background: #3b82f6; }
+@media (max-width: 860px) { .legend { white-space: normal; } }

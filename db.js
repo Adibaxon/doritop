@@ -279,7 +279,7 @@ function seed() {
   const basePrice = [4500, 9000, 6000, 28000, 5000, 12000, 18000, 35000, 8000, 32000, 15000, 42000, 38000, 3500, 16000, 7000, 4000, 14000, 11000, 22000, 65000, 9500, 48000, 52000, 19000];
   const insS = db.prepare('INSERT INTO stock (pharmacy_id, medicine_id, price, quantity) VALUES (?,?,?,?)');
   const medIds = db.prepare('SELECT id FROM medicines ORDER BY id').all().map(r => r.id);
-  const phIds = db.prepare('SELECT id FROM pharmacies ORDER BY id').all().map(r => r.id);
+  const phIds = db.prepare("SELECT id FROM pharmacies WHERE source = 'partner' ORDER BY id").all().map(r => r.id);
   let seedN = 7;
   const rnd = () => { seedN = (seedN * 9301 + 49297) % 233280; return seedN / 233280; };
   medIds.forEach((mid, i) => {
@@ -298,6 +298,11 @@ function seed() {
     .run('Administrator', adminPhone, hashPassword(adminPass));
   console.log(`✅ Demo ma'lumotlar qo'shildi. Admin: ${adminPhone}${process.env.ADMIN_PASSWORD ? '' : ' / admin123'}`);
 }
+// Migratsiya: dorixona manbai (hamkor yoki OpenStreetMap)
+for (const sql of ["ALTER TABLE pharmacies ADD COLUMN source TEXT DEFAULT 'partner'", 'ALTER TABLE pharmacies ADD COLUMN osm_id TEXT']) {
+  try { db.exec(sql); } catch { /* ustun allaqachon bor */ }
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_pharm_osm ON pharmacies(osm_id) WHERE osm_id IS NOT NULL');
 seed();
 
 // Keyinroq qo'shilgan dorilar: bazada nomi bo'lmasa qo'shiladi (eski bazalar ham yangilanadi)
@@ -340,7 +345,7 @@ function addMissingMedicines() {
   const insM = db.prepare(`INSERT INTO medicines (name, aliases, active_ingredient, category, form, manufacturer, purpose, usage, side_effects, contraindications, prescription)
     VALUES (?,?,?,?,?,'Turli ishlab chiqaruvchilar',?,?,?,?,?)`);
   const insS = db.prepare('INSERT OR IGNORE INTO stock (pharmacy_id, medicine_id, price, quantity) VALUES (?,?,?,?)');
-  const phIds = db.prepare('SELECT id FROM pharmacies ORDER BY id').all().map(r => r.id);
+  const phIds = db.prepare("SELECT id FROM pharmacies WHERE source = 'partner' ORDER BY id").all().map(r => r.id);
   extra.forEach(([name, ...rest], n) => {
     if (exists.get(name)) return;
     const base = rest.pop();
@@ -351,5 +356,24 @@ function addMissingMedicines() {
   });
 }
 addMissingMedicines();
+
+// O'zbekistondagi barcha dorixonalar (OpenStreetMap, data/osm_pharmacies.json). Yangilari qo'shiladi, eskilari yangilanadi.
+function importOsmPharmacies() {
+  const file = path.join(__dirname, 'data', 'osm_pharmacies.json');
+  if (!fs.existsSync(file)) return;
+  const { rows } = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const ins = db.prepare(`INSERT INTO pharmacies (name, address, district, lat, lng, phone, open_time, close_time, is24, delivery, source, osm_id)
+    VALUES (?,?,?,?,?,?,?,?,?,0,'osm',?)
+    ON CONFLICT(osm_id) WHERE osm_id IS NOT NULL DO UPDATE SET name=excluded.name, address=excluded.address, district=excluded.district,
+      lat=excluded.lat, lng=excluded.lng, phone=excluded.phone, open_time=excluded.open_time, close_time=excluded.close_time, is24=excluded.is24`);
+  db.exec('BEGIN');
+  try {
+    for (const [osmId, name, lat, lng, address, city, phone, open, close, is24] of rows) {
+      ins.run(name, address || city + " (aniq manzil xaritada)", city, lat, lng, phone, open, close, is24, osmId);
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); console.error('OSM dorixonalar import xatosi:', e.message); }
+}
+importOsmPharmacies();
 
 module.exports = { db, hashPassword, verifyPassword, DATA_DIR };

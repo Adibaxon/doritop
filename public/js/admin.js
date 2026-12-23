@@ -159,19 +159,28 @@ function medForm(main, m = {}) {
 }
 
 // ---------- dorixonalar ----------
-async function pharmacies(main) {
-  const list = await api('/api/admin/pharmacies');
+async function pharmacies(main, type = '', q = '') {
+  const list = await api(`/api/admin/pharmacies?type=${type}&q=${encodeURIComponent(q)}`);
+  const osm = type === 'osm';
   main.innerHTML = head('<i data-i=hospital></i> Dorixonalar', `<button class="btn" id="add">+ Yangi dorixona</button>`) +
+    `<div class="toolbar" style="margin-bottom:12px"><button class="chip ${osm ? '' : 'active'}" data-type="">Hamkorlar</button>
+      <button class="chip ${osm ? 'active' : ''}" data-type="osm">Boshqa dorixonalar (OpenStreetMap)</button>
+      <input id="phSearch" placeholder="Nomi yoki shahar..." value="${esc(q)}" style="max-width:260px;padding:8px 12px">
+      <span class="small muted">${osm ? "Hamkor qilsangiz, unga narx va qoldiq kiritish mumkin bo'ladi." : ''}</span></div>` +
     `<div class="split"><div class="card list-card table-wrap"><table><thead><tr><th>Nomi</th><th>Manzil</th><th>Ish vaqti</th><th>Dorilar</th><th></th></tr></thead><tbody>
     ${list.map(p => `<tr><td><b>${esc(p.name)}</b><div class="small muted">${esc(p.phone)}</div></td><td class="small">${esc(p.address)}<br>${esc(p.district)}</td>
-      <td class="small">${p.is24 ? '24/7' : p.open_time + '–' + p.close_time}${p.delivery ? ' <i data-i=truck></i>' : ''}</td><td>${p.medicines}</td>
-      <td style="white-space:nowrap"><button class="btn sm light" data-edit="${p.id}"><i data-i=pencil></i></button> <button class="btn sm ghost" data-del="${p.id}"><i data-i=trash-2></i></button></td></tr>`).join('')}
+      <td class="small">${p.is24 ? '24/7' : p.open_time ? p.open_time + '–' + p.close_time : "noma'lum"}${p.delivery ? ' <i data-i=truck></i>' : ''}</td><td>${p.medicines}</td>
+      <td style="white-space:nowrap">${osm ? `<button class="btn sm" data-partner="${p.id}">Hamkor qilish</button> ` : ''}<button class="btn sm light" data-edit="${p.id}"><i data-i=pencil></i></button> <button class="btn sm ghost" data-del="${p.id}"><i data-i=trash-2></i></button></td></tr>`).join('')}
     </tbody></table></div><div class="map tall" id="map"></div></div>`;
   adminMap = makeMap($('#map'));
   list.forEach(p => L.marker([p.lat, p.lng], { icon: pinIcon('', '<i data-i=hospital></i>') }).addTo(adminMap).bindPopup(`<b>${esc(p.name)}</b><br>${esc(p.address)}`));
   if (list.length) adminMap.fitBounds(list.map(p => [p.lat, p.lng]), { padding: [30, 30] });
   $('#add').onclick = () => phForm(main);
+  let st; $('#phSearch').oninput = e => { clearTimeout(st); st = setTimeout(() => pharmacies(main, type, e.target.value).then(() => { const i = $('#phSearch'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }), 400); };
   main.onclick = async e => {
+    const tp = e.target.closest('[data-type]'), pr = e.target.closest('[data-partner]');
+    if (tp) return pharmacies(main, tp.dataset.type);
+    if (pr) { await api(`/api/admin/pharmacies/${pr.dataset.partner}/partner`, { method: 'POST' }); toast("Hamkorlarga qo'shildi — endi narx kiritishingiz mumkin", 'ok'); return pharmacies(main, type, q); }
     const ed = e.target.closest('[data-edit]'), del = e.target.closest('[data-del]');
     if (ed) phForm(main, list.find(p => p.id == ed.dataset.edit));
     if (del && await confirmBox("Dorixonani o'chirasizmi?")) { await api(`/api/admin/pharmacies/${del.dataset.del}`, { method: 'DELETE' }); toast("O'chirildi"); pharmacies(main); }

@@ -79,8 +79,8 @@ const routeLinks = (lat, lng) => ({
   google: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`,
   yandex: `https://yandex.uz/maps/?rtext=~${lat},${lng}&rtt=auto`,
 });
-const hours = p => p.is24 ? '24/7' : `${p.open_time}–${p.close_time}`;
-const openBadge = p => p.open_now ? '<span class="badge"><i data-i=circle-dot></i> Ochiq</span>' : '<span class="badge gray"><i data-i=circle-dot></i> Yopiq</span>';
+const hours = p => p.is24 ? '24/7' : p.open_time ? `${p.open_time}–${p.close_time}` : "ish vaqti noma'lum";
+const openBadge = p => p.open_now == null ? '' : p.open_now ? '<span class="badge"><i data-i=circle-dot></i> Ochiq</span>' : '<span class="badge gray"><i data-i=circle-dot></i> Yopiq</span>';
 const kmText = d => d == null ? '' : d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(1)} km`;
 
 // ---------- joylashuv ----------

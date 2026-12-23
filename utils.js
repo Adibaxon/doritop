@@ -9,6 +9,7 @@ function todayStr() {
 }
 function isOpenNow(p) {
   if (p.is24) return true;
+  if (!p.open_time || !p.close_time) return null; // ish vaqti noma'lum
   const t = nowHM(), o = p.open_time, c = p.close_time;
   return o <= c ? t >= o && t < c : t >= o || t < c; // tungi ish vaqti (masalan 20:00–02:00)
 }

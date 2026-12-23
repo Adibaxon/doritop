@@ -171,12 +171,20 @@ app.get('/api/medicines/:id', wrap(req => {
   return { ...m, prescription: !!m.prescription, offers, analogs, favorite: fav, alert };
 }));
 
+// Dorixonalar: xaritaning ko'rinib turgan qismi (bbox) yoki foydalanuvchiga eng yaqinlari. Bazada ~2400 ta bo'lgani uchun cheklanadi.
 app.get('/api/pharmacies', wrap(req => {
   const c = coords(req);
-  const list = db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM stock s WHERE s.pharmacy_id = p.id AND s.quantity > 0) AS medicines
-    FROM pharmacies p ORDER BY name`).all().map(p => decoratePharmacy(p, c));
-  if (c) list.sort((a, b) => a.distance - b.distance);
-  return list;
+  const q = str(req.query.q, 60).toLowerCase();
+  const bb = String(req.query.bbox || '').split(',').map(Number);
+  const hasBox = bb.length === 4 && bb.every(Number.isFinite);
+  const limit = Math.min(int(req.query.limit) || 300, 500);
+  let rows = db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM stock s WHERE s.pharmacy_id = p.id AND s.quantity > 0) AS medicines
+    FROM pharmacies p ${hasBox ? 'WHERE p.lat BETWEEN ? AND ? AND p.lng BETWEEN ? AND ?' : ''}`).all(...(hasBox ? [bb[0], bb[2], bb[1], bb[3]] : []));
+  if (q) rows = rows.filter(p => (p.name + ' ' + p.district + ' ' + p.address).toLowerCase().includes(q));
+  const center = c || (hasBox ? { lat: (bb[0] + bb[2]) / 2, lng: (bb[1] + bb[3]) / 2 } : { lat: 41.3111, lng: 69.2797 });
+  rows.forEach(p => { p._d = distanceKm(center.lat, center.lng, p.lat, p.lng); });
+  rows.sort((a, b) => a._d - b._d);
+  return rows.slice(0, limit).map(({ _d, ...p }) => decoratePharmacy(p, c));
 }));
 
 app.get('/api/pharmacies/:id', wrap(req => {
@@ -322,6 +330,7 @@ admin.get('/stats', wrap(() => {
   return {
     medicines: one('SELECT COUNT(*) c FROM medicines'),
     pharmacies: one('SELECT COUNT(*) c FROM pharmacies'),
+    partner_pharmacies: one("SELECT COUNT(*) c FROM pharmacies WHERE source = 'partner'"),
     users: one("SELECT COUNT(*) c FROM users WHERE role = 'user'"),
     telegram_users: one('SELECT COUNT(*) c FROM users WHERE telegram_chat_id IS NOT NULL'),
     new_reservations: one("SELECT COUNT(*) c FROM reservations WHERE status = 'yangi'"),
@@ -374,7 +383,18 @@ function phFromBody(b) {
   if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) fail(400, 'Xaritadan joylashuvni belgilang');
   return p;
 }
-admin.get('/pharmacies', wrap(() => db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM stock s WHERE s.pharmacy_id = p.id) AS medicines FROM pharmacies p ORDER BY name`).all()));
+// Admin: ?type=osm — OpenStreetMap dorixonalari (qidiruv bilan, 300 tagacha), aks holda hamkorlar
+admin.get('/pharmacies', wrap(req => {
+  const osm = req.query.type === 'osm';
+  const q = '%' + str(req.query.q, 60) + '%';
+  return db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM stock s WHERE s.pharmacy_id = p.id) AS medicines FROM pharmacies p
+    WHERE p.source = ? AND (p.name LIKE ? OR p.address LIKE ? OR p.district LIKE ?) ORDER BY name LIMIT ${osm ? 300 : 1000}`).all(osm ? 'osm' : 'partner', q, q, q);
+}));
+admin.post('/pharmacies/:id/partner', wrap(req => {
+  const r = db.prepare("UPDATE pharmacies SET source = 'partner' WHERE id = ?").run(int(req.params.id));
+  if (!r.changes) fail(404, 'Dorixona topilmadi');
+  return { ok: true };
+}));
 admin.post('/pharmacies', wrap(req => {
   const p = phFromBody(req.body), cols = Object.keys(p);
   const r = db.prepare(`INSERT INTO pharmacies (${cols}) VALUES (${cols.map(() => '?')})`).run(...Object.values(p));

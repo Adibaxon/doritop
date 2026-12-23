@@ -2,6 +2,8 @@
 const { db } = require('./db');
 const { searchMedicines, didYouMean } = require('./search');
 const { nowHM, todayStr, isOpenNow, distanceKm } = require('./utils');
+const openIcon = p => { const o = isOpenNow(p); return o == null ? '⚪' : o ? '🟢' : '🔴'; };
+const hoursText = p => p.is24 ? '24/7' : p.open_time ? `${p.open_time}–${p.close_time}` : "ish vaqti noma'lum";
 
 let TOKEN = '', API = '', botName = '', running = false, offset = 0;
 const lastLocation = new Map(); // chatId -> {lat,lng}
@@ -92,7 +94,7 @@ async function sendPharmacy(chatId, id) {
   const p = db.prepare('SELECT * FROM pharmacies WHERE id = ?').get(id);
   if (!p) return;
   await call('sendVenue', { chat_id: chatId, latitude: p.lat, longitude: p.lng, title: p.name, address: p.address });
-  return send(chatId, `🏥 <b>${esc(p.name)}</b>\n📍 ${esc(p.address)}\n📞 ${esc(p.phone)}\n🕒 ${p.is24 ? '24/7' : `${p.open_time}–${p.close_time}`} · ${isOpenNow(p) ? '🟢 hozir ochiq' : '🔴 hozir yopiq'}${p.delivery ? '\n🚚 Yetkazib berish bor' : ''}`);
+  return send(chatId, `🏥 <b>${esc(p.name)}</b>\n📍 ${esc(p.address)}\n${p.phone ? `📞 ${esc(p.phone)}\n` : ''}🕒 ${hoursText(p)}${isOpenNow(p) == null ? '' : isOpenNow(p) ? ' · 🟢 hozir ochiq' : ' · 🔴 hozir yopiq'}${p.delivery ? '\n🚚 Yetkazib berish bor' : ''}`);
 }
 
 async function sendNearby(chatId, lat, lng) {
@@ -100,8 +102,8 @@ async function sendNearby(chatId, lat, lng) {
   const list = db.prepare('SELECT * FROM pharmacies').all()
     .map(p => ({ ...p, dist: distanceKm(lat, lng, p.lat, p.lng) })).sort((a, b) => a.dist - b.dist).slice(0, 5);
   let t = `📍 <b>Sizga eng yaqin dorixonalar:</b>\n\n`;
-  list.forEach((p, i) => { t += `${i + 1}. <b>${esc(p.name)}</b> — ${p.dist.toFixed(1)} km ${isOpenNow(p) ? '🟢' : '🔴'}\n    ${esc(p.address)}\n`; });
-  t += `\nEndi dori nomini yozsangiz, narxlarni masofa bo'yicha saralab ko'rsataman.`;
+  list.forEach((p, i) => { t += `${i + 1}. <b>${esc(p.name)}</b> — ${p.dist.toFixed(1)} km ${openIcon(p)}\n    ${esc(p.address)}\n`; });
+  t += `\n🟢 ochiq · 🔴 yopiq · ⚪ ish vaqti noma'lum\nEndi dori nomini yozsangiz, narxlarni masofa bo'yicha saralab ko'rsataman.`;
   return send(chatId, t, { reply_markup: { inline_keyboard: list.map(p => [{ text: `🗺 ${p.name}`, callback_data: `p:${p.id}` }]) } });
 }
 

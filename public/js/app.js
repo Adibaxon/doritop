@@ -502,73 +502,99 @@ function reminderModal(name = '') {
 }
 
 // ---------- dorixonalar xaritasi ----------
+// Bazada butun O'zbekiston bo'yicha ~2400 dorixona bor: xaritaning ko'rinib turgan qismidagilari yuklanadi.
+const isPartner = p => p.source !== 'osm';
 async function pharmaciesPage() {
-  let list = await api('/api/pharmacies?' + Geo.qs());
-  const f = { open: false, is24: false, delivery: false, q: '' };
+  const f = { open: false, is24: false, delivery: false, partner: false, q: '' };
+  let list = [];
   app.innerHTML = `<div class="container">
     <div class="page-title"><h1><i data-i=map-pin></i> Dorixonalar xaritasi</h1>
-      <button class="btn" id="locBtn"><i data-i=target></i> Mening joylashuvim</button></div>
+      <button class="btn" id="locBtn"><i data-i=target></i> Eng yaqin dorixonalar</button></div>
+    <p class="muted" style="margin-top:-6px">Butun O'zbekiston bo'yicha <b>2 400 dan ortiq</b> dorixona. <span class="legend"><span class="dot g"></span> DoriTop hamkori — dori narxlari va bron bor</span> <span class="legend"><span class="dot s"></span> boshqa dorixonalar — manzil va yo'nalish</span></p>
     <div class="split">
       <div class="card list-card">
         <div class="toolbar">
-          <input id="phQ" placeholder="Nomi yoki tuman..." style="flex:1;min-width:150px;padding:8px 12px">
+          <input id="phQ" placeholder="Nomi, shahar yoki ko'cha..." style="flex:1;min-width:150px;padding:8px 12px">
           <button class="chip" data-f="open"><i data-i=circle-dot></i> Hozir ochiq</button>
           <button class="chip" data-f="is24"><i data-i=moon></i> 24/7</button>
+          <button class="chip" data-f="partner"><i data-i=pill></i> Narxlari bor</button>
           <button class="chip" data-f="delivery"><i data-i=truck></i> Yetkazish</button>
         </div>
+        <div class="small muted" id="phCount" style="padding:0 14px 8px"></div>
         <div id="phList" class="scroll-list"></div>
       </div>
       <div class="map tall" id="map"></div>
     </div></div>`;
-  currentMap = makeMap($('#map'));
+  const g0 = Geo.get();
+  currentMap = makeMap($('#map'), g0 ? [g0.lat, g0.lng] : [41.3111, 69.2797], g0 ? 14 : 12);
   const layer = L.layerGroup().addTo(currentMap);
-  let meMarker = null;
+  let meMarker = null, markers = {}, loadSeq = 0;
+  const near = () => { const g = Geo.get(); return g ? `&lat=${g.lat}&lng=${g.lng}` : ''; };
+  const load = async () => {
+    const seq = ++loadSeq;
+    const b = currentMap.getBounds();
+    const qs = f.q.trim().length >= 2 ? `q=${encodeURIComponent(f.q.trim())}&limit=200` : `bbox=${[b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(x => x.toFixed(4))}&limit=400`;
+    const res = await api('/api/pharmacies?' + qs + near());
+    if (seq !== loadSeq) return; // eskiroq so'rov — tashlab yuboramiz
+    list = res; draw();
+  };
+  const popup = p => `<b>${esc(p.name)}</b><br>${esc(p.address)}<br><i data-i=clock></i> ${hours(p)}${isPartner(p) ? ` · ${p.medicines} xil dori` : ''}<br>
+    <a href="#/dorixona/${p.id}">Batafsil</a> · <a href="${routeLinks(p.lat, p.lng).google}" target="_blank"><i data-i=navigation></i> Yo'nalish</a>`;
   const draw = () => {
-    const q = f.q.toLowerCase();
-    const shown = list.filter(p => (!f.open || p.open_now) && (!f.is24 || p.is24) && (!f.delivery || p.delivery)
-      && (!q || (p.name + p.district + p.address).toLowerCase().includes(q)));
-    layer.clearLayers();
-    const markers = {};
+    const shown = list.filter(p => (!f.open || p.open_now) && (!f.is24 || p.is24) && (!f.delivery || p.delivery) && (!f.partner || isPartner(p)));
+    layer.clearLayers(); markers = {};
     shown.forEach(p => {
-      markers[p.id] = L.marker([p.lat, p.lng], { icon: pinIcon(p.open_now ? '' : 'closed', '<i data-i=hospital></i>') }).addTo(layer)
-        .bindPopup(`<b>${esc(p.name)}</b><br>${esc(p.address)}<br><i data-i=clock></i> ${hours(p)} · ${p.medicines} xil dori<br><a href="#/dorixona/${p.id}">Batafsil</a> · <a href="${routeLinks(p.lat, p.lng).google}" target="_blank"><i data-i=navigation></i> Yo'nalish</a>`);
+      markers[p.id] = (isPartner(p)
+        ? L.marker([p.lat, p.lng], { icon: pinIcon(p.open_now === false ? 'closed' : '', '<i data-i=hospital></i>'), zIndexOffset: 1000 })
+        : L.circleMarker([p.lat, p.lng], { radius: 7, color: '#fff', weight: 2, fillColor: p.open_now === false ? '#94a3b8' : '#3b82f6', fillOpacity: .95 })
+      ).addTo(layer).bindPopup(popup(p));
     });
     $$('[data-f]').forEach(b => b.classList.toggle('active', f[b.dataset.f]));
-    $('#phList').innerHTML = shown.length ? shown.map(p => `
+    $('#phCount').textContent = shown.length ? `Xaritadagi hududda: ${shown.length} ta dorixona${list.length >= 400 ? ' (eng yaqin 400 tasi — kattalashtiring)' : ''}` : '';
+    $('#phList').innerHTML = shown.length ? shown.slice(0, 120).map(p => `
       <div class="offer" data-id="${p.id}">
-        <div><h4><i data-i=hospital></i> ${esc(p.name)} ${stars(p.rating, p.reviews)}</h4>
-          <div class="small muted"><i data-i=map-pin></i> ${esc(p.address)}, ${esc(p.district)}${p.distance != null ? ` · <b>${kmText(p.distance)}</b>` : ''}</div>
-          <div class="small muted"><i data-i=clock></i> ${hours(p)} ${openBadge(p)} ${p.delivery ? '<span class="badge blue"><i data-i=truck></i></span>' : ''} · ${p.medicines} xil dori</div></div>
+        <div><h4><i data-i=hospital></i> ${esc(p.name)} ${isPartner(p) ? stars(p.rating, p.reviews) : ''}</h4>
+          <div class="small muted"><i data-i=map-pin></i> ${esc(p.address)}${p.district && !p.address.includes(p.district) ? ', ' + esc(p.district) : ''}${p.distance != null ? ` · <b>${kmText(p.distance)}</b>` : ''}</div>
+          <div class="small muted"><i data-i=clock></i> ${hours(p)} ${openBadge(p)} ${p.delivery ? '<span class="badge blue"><i data-i=truck></i></span>' : ''}
+            ${isPartner(p) ? ` · <span class="badge">${p.medicines} xil dori narxi bilan</span>` : ''}</div></div>
         <div></div>
         <div class="actions">
-          <a class="btn sm" href="#/dorixona/${p.id}">Dorilari</a>
+          ${isPartner(p) ? `<a class="btn sm" href="#/dorixona/${p.id}">Dorilari</a>` : ''}
           <a class="btn sm light" href="${routeLinks(p.lat, p.lng).google}" target="_blank"><i data-i=navigation></i> Yo'nalish</a>
-          <a class="btn sm ghost" href="tel:${esc(p.phone.replace(/\s/g, ''))}"><i data-i=phone></i> ${esc(p.phone)}</a>
-        </div></div>`).join('') : '<div class="empty">Mos dorixona topilmadi</div>';
+          ${p.phone ? `<a class="btn sm ghost" href="tel:${esc(p.phone.replace(/\s/g, ''))}"><i data-i=phone></i> ${esc(p.phone)}</a>` : ''}
+        </div></div>`).join('') : `<div class="empty">Bu hududda dorixona topilmadi. Xaritani suring yoki kichiklashtiring.</div>`;
     $$('#phList .offer').forEach(el => el.onclick = e => {
       if (e.target.closest('a,button')) return;
-      const mk = markers[el.dataset.id]; currentMap.setView(mk.getLatLng(), 15); mk.openPopup();
+      const mk = markers[el.dataset.id]; if (!mk) return;
+      currentMap.setView(mk.getLatLng(), Math.max(currentMap.getZoom(), 16)); mk.openPopup();
     });
   };
   const showMe = g => {
     if (meMarker) meMarker.remove();
-    meMarker = L.marker([g.lat, g.lng], { icon: pinIcon('me', '<i data-i=locate-fixed></i>') }).addTo(currentMap).bindPopup('Siz shu yerdasiz');
-    const near = list[0];
-    currentMap.fitBounds([[g.lat, g.lng], ...(near ? [[near.lat, near.lng]] : [])], { padding: [60, 60], maxZoom: 15 });
+    meMarker = L.marker([g.lat, g.lng], { icon: pinIcon('me', '<i data-i=locate-fixed></i>'), zIndexOffset: 2000 }).addTo(currentMap).bindPopup('Siz shu yerdasiz');
   };
+  let tm;
+  currentMap.on('moveend', () => { if (f.q.trim().length < 2) { clearTimeout(tm); tm = setTimeout(load, 250); } });
   $$('[data-f]').forEach(b => b.onclick = () => { f[b.dataset.f] = !f[b.dataset.f]; draw(); });
-  $('#phQ').oninput = e => { f.q = e.target.value; draw(); };
+  $('#phQ').oninput = e => {
+    f.q = e.target.value; clearTimeout(tm);
+    tm = setTimeout(async () => {
+      await load();
+      if (f.q.trim().length >= 2 && list.length) currentMap.fitBounds(list.slice(0, 30).map(p => [p.lat, p.lng]), { padding: [40, 40], maxZoom: 15 });
+    }, 350);
+  };
   $('#locBtn').onclick = async () => {
     try {
       const g = await Geo.request();
-      list = await api('/api/pharmacies?' + Geo.qs());
-      draw(); showMe(g);
-      toast(`Eng yaqin: ${list[0].name} (${kmText(list[0].distance)})`, 'ok');
+      showMe(g);
+      const top = await api(`/api/pharmacies?lat=${g.lat}&lng=${g.lng}&limit=5`);
+      if (top.length) currentMap.fitBounds([[g.lat, g.lng], ...top.map(p => [p.lat, p.lng])], { padding: [50, 50], maxZoom: 16 });
+      else currentMap.setView([g.lat, g.lng], 14);
+      if (top[0]) toast(`Eng yaqin: ${top[0].name} (${kmText(top[0].distance)})`, 'ok');
     } catch (e) { toast(e.message, 'err'); }
   };
-  draw();
-  if (Geo.get()) showMe(Geo.get());
-  else currentMap.fitBounds(list.map(p => [p.lat, p.lng]), { padding: [30, 30] });
+  if (g0) showMe(g0);
+  await load();
 }
 
 // ---------- bitta dorixona ----------
@@ -578,10 +604,10 @@ async function pharmacyPage(id) {
     <div class="page-title"><h1><i data-i=hospital></i> ${esc(p.name)}</h1><div style="display:flex;gap:8px;align-items:center">${stars(p.rating, p.reviews)}${openBadge(p)}</div></div>
     <div class="split">
       <div class="card">
-        <p><i data-i=map-pin></i> <b>Manzil:</b> ${esc(p.address)}, ${esc(p.district)} tumani${p.distance != null ? ` <span class="badge">${kmText(p.distance)}</span>` : ''}</p>
-        <p><i data-i=phone></i> <b>Telefon:</b> <a href="tel:${esc(p.phone.replace(/\s/g, ''))}">${esc(p.phone)}</a></p>
+        <p><i data-i=map-pin></i> <b>Manzil:</b> ${esc(p.address)}${p.district && !p.address.includes(p.district) ? ', ' + esc(p.district) : ''}${p.distance != null ? ` <span class="badge">${kmText(p.distance)}</span>` : ''}</p>
+        <p><i data-i=phone></i> <b>Telefon:</b> ${p.phone ? `<a href="tel:${esc(p.phone.replace(/\s/g, ''))}">${esc(p.phone)}</a>` : '<span class="muted">ko\'rsatilmagan</span>'}</p>
         <p><i data-i=clock></i> <b>Ish vaqti:</b> ${hours(p)}</p>
-        <p><i data-i=truck></i> <b>Yetkazib berish:</b> ${p.delivery ? 'Bor' : "Yo'q"}</p>
+        ${p.source === 'osm' ? `<div class="notice" style="margin-bottom:12px"><i data-i=info></i> Bu dorixona hali DoriTop hamkori emas — dori narxlari ko'rsatilmaydi. Kerakli dori borligini telefon orqali so'rang. <span class="small muted">Manba: © OpenStreetMap</span></div>` : `<p><i data-i=truck></i> <b>Yetkazib berish:</b> ${p.delivery ? 'Bor' : "Yo'q"}</p>`}
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <a class="btn" href="${routeLinks(p.lat, p.lng).google}" target="_blank"><i data-i=navigation></i> Google Maps</a>
           <a class="btn light" href="${routeLinks(p.lat, p.lng).yandex}" target="_blank"><i data-i=navigation></i> Yandex Maps</a>
@@ -589,10 +615,10 @@ async function pharmacyPage(id) {
       </div>
       <div class="map" id="map" style="height:300px"></div>
     </div>
-    <div class="page-title"><h2 style="margin:0"><i data-i=pill></i> Mavjud dorilar (${p.stock.length})</h2>
+    ${p.stock.length ? `<div class="page-title"><h2 style="margin:0"><i data-i=pill></i> Mavjud dorilar (${p.stock.length})</h2>
       <input id="stQ" placeholder="Dori qidirish..." style="max-width:260px"></div>
     <div class="card list-card table-wrap"><table><thead><tr><th>Dori</th><th>Kategoriya</th><th>Narx</th><th>Holat</th></tr></thead>
-      <tbody id="stBody"></tbody></table></div>
+      <tbody id="stBody"></tbody></table></div>` : ''}
     <div class="page-title"><h2 style="margin:0"><i data-i=star></i> Baholar va sharhlar ${p.reviews ? `<span class="muted" style="font-size:16px">${p.rating} / 5 · ${p.reviews} ta</span>` : ''}</h2></div>
     <div class="split">
       <div class="card" id="revForm"></div>
@@ -625,8 +651,7 @@ async function pharmacyPage(id) {
   const draw = q => $('#stBody').innerHTML = p.stock.filter(s => !q || s.name.toLowerCase().includes(q.toLowerCase())).map(s => `
     <tr><td><a href="#/dori/${s.id}"><b>${esc(s.name)}</b></a><div class="small muted">${esc(s.form)}</div></td><td>${esc(s.category)}</td>
     <td class="price">${money(s.price)}</td><td>${s.quantity > 0 ? `<span class="badge">Bor (${s.quantity})</span>` : '<span class="badge gray">Tugagan</span>'}</td></tr>`).join('');
-  $('#stQ').oninput = e => draw(e.target.value);
-  draw('');
+  if ($('#stQ')) { $('#stQ').oninput = e => draw(e.target.value); draw(''); }
 }
 
 // ---------- dorilar mosligi ----------

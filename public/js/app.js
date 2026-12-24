@@ -328,7 +328,7 @@ async function medicinePage(id) {
   app.innerHTML = `<div class="container">
     <div class="card" style="margin-top:24px">
       <div class="med-head">
-        <div class="med-img">${medPic(m)}${heartBtn(m.id)}</div>
+        <div class="med-img-wrap"><div class="med-img">${medPic(m)}${heartBtn(m.id)}</div>${m.image_credit ? `<a class="img-credit" href="${esc(m.image_credit.source)}" target="_blank" rel="noopener" translate="no">© ${esc(m.image_credit.author.slice(0, 40))} · ${esc(m.image_credit.license)} · Wikimedia</a>` : ''}</div>
         <div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
             <span class="badge">${esc(m.category)}</span>

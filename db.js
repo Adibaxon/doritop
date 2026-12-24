@@ -390,4 +390,11 @@ function importOsmPharmacies() {
 }
 importOsmPharmacies();
 
-module.exports = { db, hashPassword, verifyPassword, DATA_DIR };
+// Dori suratlari (Wikimedia Commons, erkin litsenziya). Admin o'zi yuklagan rasm bo'lsa — tegmaymiz.
+const MED_IMAGES = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'med_images.json'), 'utf8')); } catch { return {}; } })();
+{
+  const upd = db.prepare("UPDATE medicines SET image = ? WHERE name = ? AND (image IS NULL OR image = '' OR image LIKE '/img/meds/%')");
+  for (const [name, v] of Object.entries(MED_IMAGES)) upd.run(v.image, name);
+}
+
+module.exports = { db, hashPassword, verifyPassword, DATA_DIR, MED_IMAGES };

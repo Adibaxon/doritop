@@ -399,3 +399,11 @@ h1 .ic, h2 .ic, h3 .ic { color: var(--brand); vertical-align: -0.15em; }
   .nav a { padding-left: 9px; padding-right: 9px; font-size: 14px; }
   #navUser .uname { display: none; }
 }
+/* dori surati muallifi (litsenziya talabi) */
+.med-img-wrap { display: flex; flex-direction: column; gap: 4px; }
+.img-credit { font-size: 10.5px; color: var(--muted, #6b7280); max-width: 220px; line-height: 1.3; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.img-credit:hover { text-decoration: underline; }
+.med-card .thumb img, .med-img img { background: #fff; }
+@media (max-width: 860px) { .img-credit { max-width: 100%; } }
+.med-card .thumb img, .med-img img { object-fit: contain; background: #fff; padding: 6px; }
+[data-theme=dark] .med-card .thumb img, [data-theme=dark] .med-img img { background: #f8fafc; }

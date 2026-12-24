@@ -55,7 +55,7 @@ function medArt(m) {
       <circle cx="84" cy="104" r="9" fill="${c1}"/><circle cx="116" cy="104" r="9" fill="${c2}"/><text x="100" y="132" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="700" font-size="9" fill="${c2}">${name}</text></g>`;
   else body = `<g filter="url(#${id}s)"><rect x="40" y="36" width="120" height="96" rx="10" fill="url(#${id}g)"/><rect x="40" y="36" width="120" height="22" rx="10" fill="#fff" opacity=".3"/>
       <path d="M92 74 h16 M100 66 v16" stroke="#fff" stroke-width="5" stroke-linecap="round"/>${label(100, 116)}</g>`;
-  return `<svg class="med-art" viewBox="0 0 200 160" role="img" aria-label="${name}"><rect width="200" height="160" fill="${soft}"/>${defs}${body}</svg>`;
+  return `<svg class="med-art" viewBox="0 0 200 160" role="img" aria-label="${name}" style="background:${soft}"><rect width="200" height="160" fill="${soft}"/>${defs}${body}</svg>`;
 }
 const medPic = m => m.image ? `<img src="${esc(m.image)}" alt="${esc(m.name)}" loading="lazy">` : medArt(m);
 

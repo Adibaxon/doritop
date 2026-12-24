@@ -17,6 +17,7 @@ async function router() {
   const page = parts[0] || 'home';
   $$('[data-nav]').forEach(a => a.classList.toggle('active', a.dataset.nav === page));
   renderNavUser();
+  Cart.badge(); Favs.load();
   window.scrollTo(0, 0);
   app.innerHTML = '<div class="spinner"></div>';
   try {
@@ -27,9 +28,10 @@ async function router() {
     else if (page === 'dorixonalar') await pharmaciesPage();
     else if (page === 'dorixona') await pharmacyPage(parts[1]);
     else if (page === 'kirish') authPage(params.get('next'));
-    else if (page === 'kabinet') await cabinetPage(params.get('tab') || 'bronlar');
+    else if (page === 'kabinet') await cabinetPage(params.get('tab') || 'buyurtmalar');
     else if (page === 'moslik') await interactionsPage();
     else if (page === 'korish') await visionPage();
+    else if (page === 'savat') await cartPage();
     else app.innerHTML = `<div class="container empty"><div class="big"><i data-i=circle-question-mark></i></div><h2>Sahifa topilmadi</h2><a class="btn" href="#/">Bosh sahifaga</a></div>`;
   } catch (e) {
     app.innerHTML = `<div class="container empty"><div class="big"><i data-i=triangle-alert></i></div><h2>${esc(e.message)}</h2><a class="btn" href="#/">Bosh sahifaga</a></div>`;
@@ -40,7 +42,7 @@ window.addEventListener('hashchange', router);
 function renderNavUser() {
   const u = Auth.user;
   $('#navUser').innerHTML = u
-    ? `${u.role === 'admin' ? '<a href="/admin.html"><i data-i=settings></i> Admin</a>' : ''}<a href="#/kabinet" data-nav="kabinet"><i data-i=user></i> ${esc(u.name.split(' ')[0])}</a>`
+    ? `${u.role === 'admin' ? '<a href="/admin.html" title="Admin panel"><i data-i=settings></i><span class="uname"> Admin</span></a>' : ''}<a href="#/kabinet" data-nav="kabinet"><i data-i=user></i><span class="uname" translate="no"> ${esc(u.name.split(' ')[0])}</span></a>`
     : `<a href="#/kirish" class="btn sm" style="color:#fff">Kirish</a>`;
 }
 $('#menuToggle').onclick = () => $('#nav').classList.toggle('open');
@@ -211,9 +213,9 @@ async function runOcr(file, m) {
 // ---------- kartochkalar ----------
 function medCard(m) {
   return `<a class="card med-card" href="#/dori/${m.id}">
-    <div class="thumb">${m.image ? `<img src="${esc(m.image)}" alt="">` : medEmoji(m.category)}</div>
+    <div class="thumb">${medPic(m)}${heartBtn(m.id)}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="badge">${esc(m.category)}</span>${m.prescription ? '<span class="badge red"><i data-i=file-text></i> Retsept</span>' : ''}</div>
-    <h3>${esc(m.name)}</h3>
+    <h3 translate="no">${esc(m.name)}</h3>
     <p>${esc(m.purpose)}</p>
     <div style="margin-top:auto;display:flex;justify-content:space-between;align-items:center">
       ${m.min_price ? `<span class="price">${money(m.min_price)}<small class="muted" style="font-weight:500">dan</small></span><span class="small muted">${m.pharmacies} dorixonada</span>`
@@ -326,21 +328,20 @@ async function medicinePage(id) {
   app.innerHTML = `<div class="container">
     <div class="card" style="margin-top:24px">
       <div class="med-head">
-        <div class="med-img">${m.image ? `<img src="${esc(m.image)}" alt="">` : medEmoji(m.category)}</div>
+        <div class="med-img">${medPic(m)}${heartBtn(m.id)}</div>
         <div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
             <span class="badge">${esc(m.category)}</span>
             ${m.prescription ? '<span class="badge red"><i data-i=file-text></i> Retsept bilan beriladi</span>' : '<span class="badge blue">Retseptsiz</span>'}
           </div>
-          <h1>${esc(m.name)}</h1>
+          <h1 translate="no">${esc(m.name)}</h1>
           <div class="muted">${esc(m.form)}${m.manufacturer ? ' · ' + esc(m.manufacturer) : ''}</div>
           <div class="muted small" style="margin-top:4px">Ta'sir qiluvchi modda: <b>${esc(m.active_ingredient)}</b></div>
           <div style="margin:16px 0;display:flex;gap:14px;align-items:baseline;flex-wrap:wrap">
             ${m.offers.length ? `<span class="price" style="font-size:26px">${money(minPrice)}<small class="muted" style="font-size:15px;font-weight:500">dan</small></span>
-              <span class="muted">${m.offers.length} ta dorixonada mavjud</span>` : '<span class="badge gray">Hozir hech bir dorixonada yo\'q</span>'}
+              <span class="muted">${m.offers.length} ta dorixonada mavjud</span>` : (m.avg_price ? `<span class="price est" style="font-size:22px">~${money(m.avg_price)}</span><span class="muted">taxminiy narx · hamkor dorixonalarda hozir yo'q</span>` : '<span class="badge gray">Hozir hech bir dorixonada yo\'q</span>')}
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn" id="favBtn">${m.favorite ? '<i data-i=heart class=fill></i> Sevimlilarda' : '<i data-i=heart></i> Sevimlilarga'}</button>
             <button class="btn ghost" id="shareBtn"><i data-i=share-2></i> Ulashish</button>
             <button class="btn ghost" id="remindBtn"><i data-i=alarm-clock></i> Eslatma qo'yish</button>
             <button class="btn ghost" id="mixBtn"><i data-i=scale></i> Moslikni tekshirish</button>
@@ -371,24 +372,17 @@ async function medicinePage(id) {
       <div class="map tall" id="map"></div>
     </div>` : `<div class="card empty"><div class="big"><i data-i=frown></i></div><p>Bu dori hozircha hech bir dorixonada mavjud emas. Quyidagi o'xshash dorilarni ko'ring yoki shifokordan muqobilini so'rang.</p></div>`}
 
+    ${othersSection(m)}
     ${m.analogs.length ? `<div class="section"><h2><i data-i=repeat></i> O'xshash va muqobil dorilar</h2><div class="grid">${m.analogs.map(medCard).join('')}</div></div>` : ''}
   </div>`;
 
-  $('#favBtn').onclick = async () => {
-    if (!Auth.user) return goLogin();
-    try {
-      await api(`/api/me/favorites/${m.id}`, { method: m.favorite ? 'DELETE' : 'POST' });
-      m.favorite = !m.favorite;
-      $('#favBtn').innerHTML = m.favorite ? '<i data-i=heart class=fill></i> Sevimlilarda' : '<i data-i=heart></i> Sevimlilarga';
-      toast(m.favorite ? "Sevimlilarga qo'shildi" : 'Sevimlilardan olindi', 'ok');
-    } catch (e) { toast(e.message, 'err'); }
-  };
   $('#shareBtn').onclick = async () => {
     const data = { title: m.name, text: `${m.name} — ${m.purpose}`, url: location.href };
     if (navigator.share) navigator.share(data).catch(() => {});
     else { await navigator.clipboard.writeText(location.href); toast('Havola nusxalandi', 'ok'); }
   };
   $('#remindBtn').onclick = () => reminderModal(m.name);
+  if ($('#othersGeo')) $('#othersGeo').onclick = async () => { try { await Geo.request(); medicinePage(id); } catch (e) { toast(e.message, 'err'); } };
   $('#mixBtn').onclick = () => { Mix.add(m); location.hash = '#/moslik'; };
   if ($('#alertBtn')) $('#alertBtn').onclick = async () => {
     if (!Auth.user) return goLogin();
@@ -428,7 +422,8 @@ async function medicinePage(id) {
         </div>
         <div class="price">${money(o.price)}</div>
         <div class="actions">
-          <button class="btn sm orange" data-reserve="${o.id}"><i data-i=shopping-cart></i> Bron qilish</button>
+          <button class="btn sm" data-cart="${o.id}"><i data-i=shopping-bag></i> Savatga</button>
+          <button class="btn sm orange" data-reserve="${o.id}"><i data-i=clipboard-list></i> Bron</button>
           <a class="btn sm light" href="${routeLinks(o.lat, o.lng).google}" target="_blank"><i data-i=navigation></i> Google</a>
           <a class="btn sm light" href="${routeLinks(o.lat, o.lng).yandex}" target="_blank"><i data-i=navigation></i> Yandex</a>
           <a class="btn sm ghost" href="tel:${esc(o.phone.replace(/\s/g, ''))}"><i data-i=phone></i></a>
@@ -442,6 +437,11 @@ async function medicinePage(id) {
       $$('.offer').forEach(x => x.classList.toggle('hl', x === el));
     });
     $$('[data-reserve]').forEach(b => b.onclick = () => reserveModal(m, m.offers.find(o => o.id == b.dataset.reserve)));
+    $$('[data-cart]').forEach(b => b.onclick = () => {
+      Cart.add(m, m.offers.find(o => o.id == b.dataset.cart));
+      b.innerHTML = '<i data-i=check></i> Savatda'; b.classList.add('light');
+      toast(`${m.name} savatga qo'shildi`, 'ok');
+    });
   };
   $$('[data-sort]').forEach(b => b.onclick = async () => {
     if (b.dataset.sort === 'distance' && !Geo.get()) {
@@ -561,7 +561,7 @@ async function pharmaciesPage() {
         <div class="actions">
           ${isPartner(p) ? `<a class="btn sm" href="#/dorixona/${p.id}">Dorilari</a>` : ''}
           <a class="btn sm light" href="${routeLinks(p.lat, p.lng).google}" target="_blank"><i data-i=navigation></i> Yo'nalish</a>
-          ${p.phone ? `<a class="btn sm ghost" href="tel:${esc(p.phone.replace(/\s/g, ''))}"><i data-i=phone></i> ${esc(p.phone)}</a>` : ''}
+          ${phoneHtml(p)}
         </div></div>`).join('') : `<div class="empty">Bu hududda dorixona topilmadi. Xaritani suring yoki kichiklashtiring.</div>`;
     $$('#phList .offer').forEach(el => el.onclick = e => {
       if (e.target.closest('a,button')) return;
@@ -605,9 +605,9 @@ async function pharmacyPage(id) {
     <div class="split">
       <div class="card">
         <p><i data-i=map-pin></i> <b>Manzil:</b> ${esc(p.address)}${p.district && !p.address.includes(p.district) ? ', ' + esc(p.district) : ''}${p.distance != null ? ` <span class="badge">${kmText(p.distance)}</span>` : ''}</p>
-        <p><i data-i=phone></i> <b>Telefon:</b> ${p.phone ? `<a href="tel:${esc(p.phone.replace(/\s/g, ''))}">${esc(p.phone)}</a>` : '<span class="muted">ko\'rsatilmagan</span>'}</p>
+        <p><i data-i=phone></i> <b>Telefon:</b> ${p.phone ? `<a href="tel:${esc(p.phone.replace(/\s/g, ''))}">${esc(p.phone)}</a>` : `<span class="muted">ko'rsatilmagan</span> · <a href="${findLinks(p).yandex}" target="_blank" rel="noopener">Yandex xaritada topish</a> · <a href="${findLinks(p).google}" target="_blank" rel="noopener">Google</a>`}</p>
         <p><i data-i=clock></i> <b>Ish vaqti:</b> ${hours(p)}</p>
-        ${p.source === 'osm' ? `<div class="notice" style="margin-bottom:12px"><i data-i=info></i> Bu dorixona hali DoriTop hamkori emas — dori narxlari ko'rsatilmaydi. Kerakli dori borligini telefon orqali so'rang. <span class="small muted">Manba: © OpenStreetMap</span></div>` : `<p><i data-i=truck></i> <b>Yetkazib berish:</b> ${p.delivery ? 'Bor' : "Yo'q"}</p>`}
+        ${p.source === 'osm' ? `<div class="notice" style="margin-bottom:12px"><i data-i=info></i> Bu dorixona hali DoriTop hamkori emas. Quyida <b>taxminiy</b> narxlar (hamkor dorixonalardagi o'rtacha narx) ko'rsatilgan — aniq narx va borligini telefon orqali so'rang. <span class="small muted">Manba: © OpenStreetMap</span></div>` : `<p><i data-i=truck></i> <b>Yetkazib berish:</b> ${p.delivery ? 'Bor' : "Yo'q"}</p>`}
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <a class="btn" href="${routeLinks(p.lat, p.lng).google}" target="_blank"><i data-i=navigation></i> Google Maps</a>
           <a class="btn light" href="${routeLinks(p.lat, p.lng).yandex}" target="_blank"><i data-i=navigation></i> Yandex Maps</a>
@@ -619,6 +619,10 @@ async function pharmacyPage(id) {
       <input id="stQ" placeholder="Dori qidirish..." style="max-width:260px"></div>
     <div class="card list-card table-wrap"><table><thead><tr><th>Dori</th><th>Kategoriya</th><th>Narx</th><th>Holat</th></tr></thead>
       <tbody id="stBody"></tbody></table></div>` : ''}
+    ${p.estimates && p.estimates.length ? `<div class="page-title"><h2 style="margin:0"><i data-i=receipt></i> Taxminiy narxlar (${p.estimates.length})</h2>
+      <input id="esQ" placeholder="Dori qidirish..." style="max-width:260px"></div>
+    <div class="card list-card table-wrap" style="max-height:480px;overflow:auto"><table><thead><tr><th>Dori</th><th>Kategoriya</th><th>Taxminiy narx</th></tr></thead>
+      <tbody id="esBody"></tbody></table></div>` : ''}
     <div class="page-title"><h2 style="margin:0"><i data-i=star></i> Baholar va sharhlar ${p.reviews ? `<span class="muted" style="font-size:16px">${p.rating} / 5 · ${p.reviews} ta</span>` : ''}</h2></div>
     <div class="split">
       <div class="card" id="revForm"></div>
@@ -652,6 +656,12 @@ async function pharmacyPage(id) {
     <tr><td><a href="#/dori/${s.id}"><b>${esc(s.name)}</b></a><div class="small muted">${esc(s.form)}</div></td><td>${esc(s.category)}</td>
     <td class="price">${money(s.price)}</td><td>${s.quantity > 0 ? `<span class="badge">Bor (${s.quantity})</span>` : '<span class="badge gray">Tugagan</span>'}</td></tr>`).join('');
   if ($('#stQ')) { $('#stQ').oninput = e => draw(e.target.value); draw(''); }
+  if ($('#esQ')) {
+    const es = q => $('#esBody').innerHTML = p.estimates.filter(s => !q || s.name.toLowerCase().includes(q.toLowerCase())).map(s => `
+      <tr><td><a href="#/dori/${s.id}"><b>${esc(s.name)}</b></a><div class="small muted">${esc(s.form)}</div></td><td>${esc(s.category)}</td>
+      <td class="price est">${s.avg_price ? '~' + money(s.avg_price) : '—'}</td></tr>`).join('');
+    $('#esQ').oninput = e => es(e.target.value); es('');
+  }
 }
 
 // ---------- dorilar mosligi ----------
@@ -666,7 +676,7 @@ async function interactionsPage() {
         <div class="suggest" id="mixSuggest" hidden></div>
       </form>
       <div class="chips" id="mixChips" style="margin-top:12px"></div>
-      ${Auth.user ? '<button class="btn sm ghost" id="mixFav" style="margin-top:8px"><i data-i=heart></i> Sevimlilarimni qo\'shish</button>' : ''}
+      ${Auth.user ? '<button class="btn sm ghost" id="mixFav" style="margin-top:8px"><i data-i=heart></i> Belgilaganlarimni qo\'shish</button>' : ''}
     </div>
     <div id="mixResult"></div>
     <div class="notice" style="margin-top:14px"><i data-i=stethoscope></i> Bu tekshiruv faqat asosiy, ko'p uchraydigan holatlarni qamraydi. "Xavf topilmadi" degani 100% xavfsiz degani emas — doimo shifokor yoki farmatsevtdan so'rang.</div>
@@ -720,7 +730,7 @@ function authPage(next) {
         <div class="field"><label>Parol</label><input name="password" type="password" required minlength="6" placeholder="Kamida 6 belgi"></div>
         <button class="btn block">${mode === 'login' ? 'Kirish' : "Ro'yxatdan o'tish"}</button>
       </form>
-      <p class="small muted" style="text-align:center;margin-bottom:0">Hisob orqali dorilarni bron qilish, sevimlilar va eslatmalardan foydalanasiz.</p>
+      <p class="small muted" style="text-align:center;margin-bottom:0">Hisob orqali buyurtma berish, bron qilish va eslatmalardan foydalanasiz.</p>
     </div></div>`;
     $$('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; render(); });
     $('#authForm').onsubmit = async e => {
@@ -742,13 +752,15 @@ async function cabinetPage(tab) {
   if (!Auth.user) { location.hash = '#/kirish?next=' + encodeURIComponent('#/kabinet'); return; }
   const me = await api('/api/auth/me');
   Auth.set(Auth.token, me);
-  const tabs = [['bronlar', '<i data-i=clipboard-list></i> Bronlarim'], ['sevimlilar', '<i data-i=heart></i> Sevimlilar va kutilayotganlar'], ['eslatmalar', '<i data-i=alarm-clock></i> Eslatmalar'], ['telegram', '<i data-i=bot></i> Telegram'], ['profil', '<i data-i=user></i> Profil']];
+  const tabs = [['buyurtmalar', '<i data-i=shopping-bag></i> Buyurtmalarim'], ['bronlar', '<i data-i=clipboard-list></i> Bronlarim'], ['sevimlilar', '<i data-i=heart></i> <i data-i=bell></i>'], ['eslatmalar', '<i data-i=alarm-clock></i> Eslatmalar'], ['telegram', '<i data-i=bot></i> Telegram'], ['profil', '<i data-i=user></i> Profil']];
   app.innerHTML = `<div class="container">
     <div class="page-title"><h1>Salom, ${esc(me.name)}!</h1>${me.role === 'admin' ? '<a class="btn" href="/admin.html"><i data-i=settings></i> Admin panel</a>' : ''}</div>
     <div class="tabs">${tabs.map(([k, t]) => `<button data-tab="${k}" class="${k === tab ? 'active' : ''}">${t}</button>`).join('')}</div>
     <div id="tabBody"><div class="spinner"></div></div></div>`;
   $$('[data-tab]').forEach(b => b.onclick = () => location.hash = '#/kabinet?tab=' + b.dataset.tab);
   const body = $('#tabBody');
+
+  if (tab === 'buyurtmalar') await ordersTab(body);
 
   if (tab === 'bronlar') {
     const list = await api('/api/me/reservations');
@@ -769,8 +781,8 @@ async function cabinetPage(tab) {
   if (tab === 'sevimlilar') {
     const [list, alerts] = await Promise.all([api('/api/me/favorites'), api('/api/me/alerts')]);
     body.innerHTML = (list.length ? `<div class="grid">${list.map(medCard).join('')}</div>
-        ${list.length > 1 ? '<button class="btn ghost" id="favMix" style="margin-top:14px"><i data-i=scale></i> Sevimlilarni birga ichish mumkinmi? Tekshirish</button>' : ''}`
-      : `<div class="card empty"><div class="big"><i data-i=heart></i></div><p>Sevimli dorilar yo'q. Dori sahifasida «Sevimlilarga» tugmasini bosing.</p></div>`) +
+        ${list.length > 1 ? '<button class="btn ghost" id="favMix" style="margin-top:14px"><i data-i=scale></i> Bularni birga ichish mumkinmi? Tekshirish</button>' : ''}`
+      : `<div class="card empty"><div class="big"><i data-i=heart></i></div><p>Dori rasmidagi <i data-i=heart></i> yurakchani bosing — o'sha dorilar shu yerda saqlanadi.</p></div>`) +
       `<h3 style="margin-top:28px"><i data-i=bell></i> Kutayotgan dorilarim</h3>` +
       (alerts.length ? `<div class="card list-card">${alerts.map(a => `<div class="offer"><div><h4><a href="#/dori/${a.id}">${esc(a.name)}</a></h4>
           <div class="small muted">${a.pharmacies ? `<i data-i=circle-check></i> Hozir ${a.pharmacies} ta dorixonada bor` : 'Hali hech qayerda yo\'q — kelishi bilan xabar beramiz'}</div></div><div></div>

@@ -15,7 +15,7 @@
 <body>
   <header class="header">
     <div class="container">
-      <a href="#/" class="logo"><span class="logo-icon"><i data-i=pill></i></span>Dori<b>Top</b></a>
+      <a href="#/" class="logo" translate="no"><span class="logo-icon"><i data-i=pill></i></span>Dori<b>Top</b></a>
       <button class="icon-btn menu-toggle" id="menuToggle"><i data-i=menu></i></button>
       <nav class="nav" id="nav">
         <a href="#/" data-nav="home">Bosh sahifa</a>
@@ -24,7 +24,9 @@
         <a href="#/moslik" data-nav="moslik">Dorilar mosligi</a>
         <a href="#/korish" data-nav="korish">Ko'z testi</a>
         <button class="btn sm" id="installBtn" hidden><i data-i=download></i> O'rnatish</button>
+        <a href="#/savat" class="cart-link" data-nav="savat" title="Savat"><i data-i=shopping-bag></i><span id="cartCount" hidden></span></a>
         <span id="navUser"></span>
+        <button class="icon-btn lang-switch" id="langBtn" title="Til / Язык / Language" translate="no"><i data-i=languages></i><span id="langCur">UZ</span></button>
         <button class="icon-btn" id="themeBtn" title="Tun / kun rejimi"><i data-i=moon></i></button>
       </nav>
     </div>
@@ -43,7 +45,10 @@
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="/js/icons.js"></script>
   <script src="/js/common.js"></script>
+  <script src="/js/i18n.js"></script>
   <script src="/js/vision.js"></script>
+  <script src="/js/shop.js"></script>
   <script src="/js/app.js"></script>
+  <script src="/js/i18n-dict.js"></script>
 </body>
 </html>

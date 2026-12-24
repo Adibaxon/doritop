@@ -303,6 +303,20 @@ for (const sql of ["ALTER TABLE pharmacies ADD COLUMN source TEXT DEFAULT 'partn
   try { db.exec(sql); } catch { /* ustun allaqachon bor */ }
 }
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_pharm_osm ON pharmacies(osm_id) WHERE osm_id IS NOT NULL');
+// Buyurtmalar: bitta dorixonadan bir nechta dori, olib ketish yoki yetkazib berish
+db.exec(`CREATE TABLE IF NOT EXISTS orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  pharmacy_id INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
+  items TEXT NOT NULL,
+  total INTEGER NOT NULL DEFAULT 0,
+  delivery INTEGER NOT NULL DEFAULT 0,
+  address TEXT DEFAULT '',
+  phone TEXT DEFAULT '',
+  comment TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'yangi',
+  created_at TEXT DEFAULT (datetime('now','localtime'))
+)`);
 seed();
 
 // Keyinroq qo'shilgan dorilar: bazada nomi bo'lmasa qo'shiladi (eski bazalar ham yangilanadi)

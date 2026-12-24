@@ -365,4 +365,4 @@ const MEDS = [
     "Preparatga allergiya, og'ir taxiaritmiya.", 1, 40000],
 ];
 
-module.exports = { ALIASES, MEDS };
+module.exports = { ALIASES, MEDS: [...MEDS, ...require("./meds_extra2")] };

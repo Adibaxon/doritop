@@ -2,7 +2,7 @@
 const root = $('#root');
 let adminMap = null;
 const SECTIONS = [
-  ['stats', '<i data-i=chart-column></i>', 'Statistika'], ['reservations', '<i data-i=shopping-cart></i>', 'Bronlar'], ['medicines', '<i data-i=pill></i>', 'Dorilar'],
+  ['stats', '<i data-i=chart-column></i>', 'Statistika'], ['orders', '<i data-i=shopping-bag></i>', 'Buyurtmalar'], ['reservations', '<i data-i=shopping-cart></i>', 'Bronlar'], ['medicines', '<i data-i=pill></i>', 'Dorilar'],
   ['pharmacies', '<i data-i=hospital></i>', 'Dorixonalar'], ['stock', '<i data-i=package></i>', 'Narx va qoldiq'], ['users', '<i data-i=users></i>', 'Foydalanuvchilar'],
   ['reviews', '<i data-i=star></i>', 'Sharhlar'], ['searches', '<i data-i=search></i>', 'Qidiruvlar'], ['broadcast', '<i data-i=megaphone></i>', 'Xabar yuborish'],
 ];
@@ -17,7 +17,7 @@ async function start() {
 
 function loginView() {
   root.innerHTML = `<div class="container"><div class="card auth-box" style="margin-top:80px">
-    <div class="logo" style="justify-content:center;margin-bottom:16px"><span class="logo-icon"><i data-i=pill></i></span>Dori<b>Top</b>&nbsp;Admin</div>
+    <div class="logo" translate="no" style="justify-content:center;margin-bottom:16px"><span class="logo-icon"><i data-i=pill></i></span>Dori<b>Top</b>&nbsp;Admin</div>
     <form id="f"><div class="field"><label>Telefon</label><input name="phone" required placeholder="+998 90 000 00 00"></div>
     <div class="field"><label>Parol</label><input name="password" type="password" required></div>
     <button class="btn block">Kirish</button></form>
@@ -35,8 +35,8 @@ function loginView() {
 function layout() {
   root.innerHTML = `<div class="admin-layout">
     <aside class="sidebar">
-      <a href="/" class="logo"><span class="logo-icon"><i data-i=pill></i></span>DoriTop</a>
-      ${SECTIONS.map(([k, i, t]) => `<a href="#${k}" data-s="${k}">${i} ${t}${k === 'reservations' ? '<span class="count" id="newCount" hidden></span>' : ''}</a>`).join('')}
+      <a href="/" class="logo" translate="no"><span class="logo-icon"><i data-i=pill></i></span>DoriTop</a>
+      ${SECTIONS.map(([k, i, t]) => `<a href="#${k}" data-s="${k}">${i} ${t}${k === 'reservations' ? '<span class="count" id="newCount" hidden></span>' : ''}${k === 'orders' ? '<span class="count" id="newOrders" hidden></span>' : ''}</a>`).join('')}
       <a href="#" id="logout" style="margin-top:20px"><i data-i=log-out></i> Chiqish</a>
     </aside>
     <main class="admin-main" id="main"></main></div>`;
@@ -50,6 +50,7 @@ async function refreshCount() {
   const s = await api('/api/admin/stats').catch(() => null);
   const el = $('#newCount'); if (!s || !el) return;
   el.textContent = s.new_reservations; el.hidden = !s.new_reservations;
+  const eo = $('#newOrders'); if (eo) { eo.textContent = s.orders_new; eo.hidden = !s.orders_new; }
 }
 
 async function route() {
@@ -59,7 +60,7 @@ async function route() {
   const main = $('#main');
   main.onclick = null;
   main.innerHTML = '<div class="spinner"></div>';
-  try { await ({ stats, reservations, medicines, pharmacies, stock, users, reviews, searches, broadcast }[s] || stats)(main); }
+  try { await ({ stats, orders, reservations, medicines, pharmacies, stock, users, reviews, searches, broadcast }[s] || stats)(main); }
   catch (e) { main.innerHTML = `<div class="notice">${esc(e.message)}</div>`; }
 }
 const head = (title, extra = '') => `<div class="page-title" style="margin-top:0"><h1>${title}</h1><div style="display:flex;gap:8px;flex-wrap:wrap">${extra}</div></div>`;
@@ -71,7 +72,7 @@ async function stats(main) {
   main.innerHTML = head('<i data-i=chart-column></i> Statistika') + `
     <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(180px,1fr))">
       ${[['<i data-i=pill></i>', s.medicines, 'Dorilar'], ['<i data-i=hospital></i>', s.pharmacies, 'Dorixonalar'], ['<i data-i=users></i>', s.users, 'Foydalanuvchilar'], ['<i data-i=bot></i>', s.telegram_users, 'Telegram ulangan'],
-         ['<i data-i=shopping-cart></i>', s.new_reservations, 'Yangi bronlar'], ['<i data-i=clipboard-list></i>', s.reservations, 'Jami bronlar'], ['<i data-i=search></i>', s.searches_today, 'Bugungi qidiruvlar'], ['<i data-i=star></i>', s.reviews, 'Sharhlar']]
+         ['<i data-i=shopping-bag></i>', s.orders_new, 'Yangi buyurtmalar'], ['<i data-i=receipt></i>', s.orders, 'Jami buyurtmalar'], ['<i data-i=hospital></i>', s.partner_pharmacies, 'Hamkor dorixonalar'], ['<i data-i=shopping-cart></i>', s.new_reservations, 'Yangi bronlar'], ['<i data-i=clipboard-list></i>', s.reservations, 'Jami bronlar'], ['<i data-i=search></i>', s.searches_today, 'Bugungi qidiruvlar'], ['<i data-i=star></i>', s.reviews, 'Sharhlar']]
         .map(([i, v, t]) => `<div class="card stat"><span>${i} ${t}</span><b>${v}</b></div>`).join('')}
     </div>
     <div class="split" style="margin-top:18px">
@@ -93,6 +94,26 @@ async function stats(main) {
 }
 
 // ---------- bronlar ----------
+const ORDER_ST = { yangi: 'Yangi', tasdiqlandi: 'Tasdiqlandi', tayyor: 'Tayyor', "yo'lda": "Yo'lda", yetkazildi: 'Yetkazildi', 'olib ketildi': 'Olib ketildi', bekor: 'Bekor' };
+async function orders(main, filter = '') {
+  const list = await api('/api/admin/orders' + (filter ? '?status=' + encodeURIComponent(filter) : ''));
+  main.innerHTML = head('<i data-i=shopping-bag></i> Buyurtmalar', `<select id="oflt" style="width:auto"><option value="">Barchasi</option>${Object.keys(ORDER_ST).map(k => `<option ${k === filter ? 'selected' : ''} value="${k}">${ORDER_ST[k]}</option>`).join('')}</select>`) +
+    `<div class="card list-card table-wrap"><table><thead><tr><th>#</th><th>Mijoz</th><th>Dorilar</th><th>Dorixona</th><th>Olish usuli</th><th>Summa</th><th>Sana</th><th>Holat</th></tr></thead><tbody>
+    ${list.map(o => `<tr><td>${o.id}</td><td><b>${esc(o.user_name)}</b><div class="small"><a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div></td>
+      <td class="small">${o.items.map(i => `${esc(i.name)} × ${i.quantity}`).join('<br>')}${o.comment ? `<div class="muted">«${esc(o.comment)}»</div>` : ''}</td>
+      <td class="small">${esc(o.pharmacy)}</td>
+      <td class="small">${o.delivery ? `<i data-i=truck></i> Yetkazish<div class="muted">${esc(o.address)}</div>` : '<i data-i=footprints></i> Olib ketish'}</td>
+      <td class="price">${money(o.total)}</td><td class="small">${esc(o.created_at)}</td>
+      <td><select data-ost="${o.id}" style="padding:6px 8px;width:auto">${Object.keys(ORDER_ST).map(k => `<option value="${k}" ${k === o.status ? 'selected' : ''}>${ORDER_ST[k]}</option>`).join('')}</select></td></tr>`).join('')
+      || '<tr><td colspan="8" class="empty">Buyurtmalar yo\'q</td></tr>'}</tbody></table></div>
+    <p class="small muted">Holat o'zgarganda mijozga Telegram orqali xabar boradi. «Bekor» qilinsa dorilar qoldiqqa qaytadi.</p>`;
+  $('#oflt').onchange = e => orders(main, e.target.value);
+  $$('[data-ost]').forEach(sel => sel.onchange = async () => {
+    try { await api(`/api/admin/orders/${sel.dataset.ost}`, { method: 'PATCH', body: { status: sel.value } }); toast('Holat yangilandi', 'ok'); refreshCount(); }
+    catch (e) { toast(e.message, 'err'); }
+  });
+}
+
 async function reservations(main, filter = '') {
   const list = await api('/api/admin/reservations' + (filter ? '?status=' + encodeURIComponent(filter) : ''));
   main.innerHTML = head('<i data-i=shopping-cart></i> Bronlar', `<select id="flt" style="width:auto"><option value="">Barchasi</option>${Object.keys(STATUS).map(k => `<option ${k === filter ? 'selected' : ''} value="${k}">${plain(STATUS[k][0])}</option>`).join('')}</select>`) +
@@ -227,7 +248,12 @@ async function stock(main, pid = 0) {
       <div><label>Dori</label><select name="medicine_id">${meds.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
       <div><label>Narxi (so'm)</label><input type="number" name="price" min="1" required></div>
       <div><label>Soni</label><input type="number" name="quantity" min="0" value="10" required></div>
-      <div style="flex:0"><button class="btn">Qo'shish / yangilash</button></div></form></div>
+      <div style="flex:0"><button class="btn">Qo'shish / yangilash</button></div></form>
+      <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600"><i data-i=file-text></i> Narx ro'yxatini birdaniga yuklash (Excel / 1C dan nusxa)</summary>
+        <p class="small muted">Har qatorda: <b>dori nomi; narx; soni</b> — Excel ustunlaridan nusxa olsangiz ham bo'ladi. Nom lotin, kirill yoki ruscha bo'lishi mumkin. Soni yozilmasa 10 deb olinadi.</p>
+        <textarea id="impText" rows="7" placeholder="Paratsetamol; 4500; 20&#10;Нурофен 200мг; 12000; 5&#10;Vizin	19000	8"></textarea>
+        <button class="btn" id="impBtn" style="margin-top:8px"><i data-i=download></i> Yuklash</button>
+        <div id="impRes" class="small" style="margin-top:8px"></div></details></div>
     <div class="card list-card table-wrap"><table><thead><tr><th>Dori</th><th>Narxi</th><th>Soni</th><th>Yangilangan</th><th></th></tr></thead><tbody>
     ${list.map(s => `<tr data-mid="${s.medicine_id}"><td><b>${esc(s.medicine)}</b></td>
       <td><input type="number" class="pr" value="${s.price}" style="width:120px;padding:6px 8px"></td>
@@ -237,6 +263,17 @@ async function stock(main, pid = 0) {
       || '<tr><td colspan="5" class="empty">Bu dorixonada hali dori yo\'q</td></tr>'}</tbody></table></div>`;
   $('#ph').onchange = e => stock(main, e.target.value);
   const put = body => api('/api/admin/stock', { method: 'PUT', body: { pharmacy_id: pid, ...body } });
+  $('#impBtn').onclick = async () => {
+    const text = $('#impText').value.trim();
+    if (!text) return toast("Ro'yxatni kiriting", 'err');
+    try {
+      const r = await api('/api/admin/stock/import', { method: 'POST', body: { pharmacy_id: pid, text } });
+      toast(`${r.saved.length} ta dori saqlandi`, 'ok');
+      await stock(main, pid);
+      $('#impRes').innerHTML = `<b style="color:var(--brand)">Saqlandi (${r.saved.length}):</b> ${r.saved.map(esc).join(', ')}${r.unknown.length ? `<br><b style="color:#dc2626">Topilmadi (${r.unknown.length}):</b> ${r.unknown.map(esc).join(' · ')} — avval «Dorilar» bo'limida qo'shing` : ''}`;
+      $('details', main).open = true;
+    } catch (e) { toast(e.message, 'err'); }
+  };
   $('#sf').onsubmit = async e => {
     e.preventDefault();
     try { await put(formData(e.target)); toast('Saqlandi', 'ok'); stock(main, pid); } catch (err) { toast(err.message, 'err'); }

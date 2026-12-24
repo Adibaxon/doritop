@@ -209,7 +209,7 @@ function othersSection(m) {
   return `<div class="section"><h2><i data-i=map-pinned></i> Yaqin atrofdagi boshqa dorixonalar</h2>
     <p class="muted" style="margin-top:-6px">Bu dorixonalar hali DoriTop hamkori emas. Narx — <b>taxminiy</b> o'rtacha narx; dori borligini telefon orqali so'rang.</p>
     <div class="card list-card">${m.others.map(p => `<div class="offer">
-      <div><h4><i data-i=hospital></i> ${esc(p.name)}</h4>
+      <div><h4><i data-i=hospital></i> <span translate="no">${esc(p.name)}</span></h4>
         <div class="small muted"><i data-i=map-pin></i> ${esc(p.address)} · <b>${kmText(p.distance)}</b></div>
         <div class="small muted"><i data-i=clock></i> ${hours(p)} ${openBadge(p)}</div></div>
       <div class="price est">${m.avg_price ? '~' + money(m.avg_price) : '—'}<div class="small muted" style="font-weight:500">taxminiy</div></div>

@@ -5,6 +5,7 @@ const I18N = (() => {
   const LANGS = { uz: "O'zbekcha", ru: 'Русский', en: 'English' };
   let lang = localStorage.getItem('lang') || '';
   let dict = {}; // { uzMatn: [ru, en] }
+  const exact = {}; // dori matnlari: raqamlari bilan aynan mos kelishi kerak (i18n-meds.js)
   const orig = new WeakMap(); // matn tuguni → asl o'zbekcha matni
   const origAttr = new WeakMap(); // element → { placeholder: asl }
   const ATTRS = ['placeholder', 'title', 'aria-label'];
@@ -18,7 +19,7 @@ const I18N = (() => {
     const t = norm(text);
     if (!t || !/[A-Za-zА-Яа-я]/.test(t)) return text;
     const i = lang === 'ru' ? 0 : 1;
-    let hit = dict[t];
+    let hit = exact[t] || dict[t];
     let out;
     if (hit) out = hit[i];
     else {
@@ -88,9 +89,20 @@ const I18N = (() => {
     $$('[data-lang]').forEach(b => b.classList.toggle('on', b.dataset.lang === lang));
     const cur = document.getElementById('langCur'); if (cur) cur.textContent = (lang || 'uz').toUpperCase();
   }
+  // Dori tarjimalari katta (~120 KB) — faqat ru/en tanlanganda bir marta yuklanadi
+  let medsLoading = null;
+  function loadMeds() {
+    if (lang === 'uz' || medsLoading) return;
+    medsLoading = new Promise(res => { const s = document.createElement('script'); s.src = '/js/i18n-meds.js?v=1'; s.onload = s.onerror = res; document.head.appendChild(s); });
+  }
+  function extend(data) {
+    for (const [k, v] of Object.entries(data)) exact[norm(k)] = v;
+    if (lang && lang !== 'uz') apply();
+  }
   function set(l) {
     if (!LANGS[l]) return;
     lang = l; localStorage.setItem('lang', l);
+    loadMeds();
     apply();
   }
 
@@ -117,9 +129,9 @@ const I18N = (() => {
     for (const [k, v] of Object.entries(data)) dict[norm(k).replace(NUM, '{n}')] = v;
     rules = rx;
     obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
-    if (!lang) { lang = 'uz'; picker(true); } else apply();
+    if (!lang) { lang = 'uz'; picker(true); } else { loadMeds(); apply(); }
     document.addEventListener('click', e => { if (e.target.closest('#langBtn')) picker(false); });
     apply();
   }
-  return { init, set, tr, picker, get lang() { return lang || 'uz'; }, missing, LANGS };
+  return { init, extend, set, tr, picker, get lang() { return lang || 'uz'; }, missing, LANGS };
 })();

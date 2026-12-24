@@ -215,7 +215,7 @@ function medCard(m) {
   return `<a class="card med-card" href="#/dori/${m.id}">
     <div class="thumb">${medPic(m)}${heartBtn(m.id)}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="badge">${esc(m.category)}</span>${m.prescription ? '<span class="badge red"><i data-i=file-text></i> Retsept</span>' : ''}</div>
-    <h3 translate="no">${esc(m.name)}</h3>
+    <h3>${esc(m.name)}</h3>
     <p>${esc(m.purpose)}</p>
     <div style="margin-top:auto;display:flex;justify-content:space-between;align-items:center">
       ${m.min_price ? `<span class="price">${money(m.min_price)}<small class="muted" style="font-weight:500">dan</small></span><span class="small muted">${m.pharmacies} dorixonada</span>`
@@ -242,7 +242,7 @@ async function homePage() {
 
   ${Recent.get().length ? `<section class="section" style="padding-bottom:0"><div class="container">
     <h2><i data-i=eye></i> Yaqinda ko'rganlaringiz</h2>
-    <div class="chips">${Recent.get().map(r => `<a class="chip" href="#/dori/${r.id}">${medEmoji(r.category)} ${esc(r.name)}</a>`).join('')}</div>
+    <div class="chips">${Recent.get().map(r => `<a class="chip" href="#/dori/${r.id}">${medEmoji(r.category)} <span>${esc(r.name)}</span></a>`).join('')}</div>
   </div></section>` : ''}
 
   <section class="section"><div class="container">
@@ -334,8 +334,8 @@ async function medicinePage(id) {
             <span class="badge">${esc(m.category)}</span>
             ${m.prescription ? '<span class="badge red"><i data-i=file-text></i> Retsept bilan beriladi</span>' : '<span class="badge blue">Retseptsiz</span>'}
           </div>
-          <h1 translate="no">${esc(m.name)}</h1>
-          <div class="muted">${esc(m.form)}${m.manufacturer ? ' · ' + esc(m.manufacturer) : ''}</div>
+          <h1>${esc(m.name)}</h1>
+          <div class="muted"><span>${esc(m.form)}</span>${m.manufacturer ? ' · <span>' + esc(m.manufacturer) + '</span>' : ''}</div>
           <div class="muted small" style="margin-top:4px">Ta'sir qiluvchi modda: <b>${esc(m.active_ingredient)}</b></div>
           <div style="margin:16px 0;display:flex;gap:14px;align-items:baseline;flex-wrap:wrap">
             ${m.offers.length ? `<span class="price" style="font-size:26px">${money(minPrice)}<small class="muted" style="font-size:15px;font-weight:500">dan</small></span>
@@ -416,7 +416,7 @@ async function medicinePage(id) {
     $('#offers').innerHTML = list.length ? list.map(o => `
       <div class="offer" data-id="${o.id}">
         <div>
-          <h4>${esc(o.name)} ${stars(o.rating, o.reviews)} ${o.price === minPrice ? '<span class="best">★ ENG ARZON</span>' : ''}</h4>
+          <h4><span translate="no">${esc(o.name)}</span> ${stars(o.rating, o.reviews)} ${o.price === minPrice ? '<span class="best">★ ENG ARZON</span>' : ''}</h4>
           <div class="small muted"><i data-i=map-pin></i> ${esc(o.address)}${o.distance != null ? ` · <b>${kmText(o.distance)}</b>` : ''}</div>
           <div class="small muted"><i data-i=clock></i> ${hours(o)} ${openBadge(o)} ${o.delivery ? '<span class="badge blue"><i data-i=truck></i> Yetkazish</span>' : ''} · ${o.quantity} dona</div>
         </div>
@@ -538,7 +538,7 @@ async function pharmaciesPage() {
     if (seq !== loadSeq) return; // eskiroq so'rov — tashlab yuboramiz
     list = res; draw();
   };
-  const popup = p => `<b>${esc(p.name)}</b><br>${esc(p.address)}<br><i data-i=clock></i> ${hours(p)}${isPartner(p) ? ` · ${p.medicines} xil dori` : ''}<br>
+  const popup = p => `<b translate="no">${esc(p.name)}</b><br>${esc(p.address)}<br><i data-i=clock></i> ${hours(p)}${isPartner(p) ? ` · ${p.medicines} xil dori` : ''}<br>
     <a href="#/dorixona/${p.id}">Batafsil</a> · <a href="${routeLinks(p.lat, p.lng).google}" target="_blank"><i data-i=navigation></i> Yo'nalish</a>`;
   const draw = () => {
     const shown = list.filter(p => (!f.open || p.open_now) && (!f.is24 || p.is24) && (!f.delivery || p.delivery) && (!f.partner || isPartner(p)));
@@ -553,7 +553,7 @@ async function pharmaciesPage() {
     $('#phCount').textContent = shown.length ? `Xaritadagi hududda: ${shown.length} ta dorixona${list.length >= 400 ? ' (eng yaqin 400 tasi — kattalashtiring)' : ''}` : '';
     $('#phList').innerHTML = shown.length ? shown.slice(0, 120).map(p => `
       <div class="offer" data-id="${p.id}">
-        <div><h4><i data-i=hospital></i> ${esc(p.name)} ${isPartner(p) ? stars(p.rating, p.reviews) : ''}</h4>
+        <div><h4><i data-i=hospital></i> <span translate="no">${esc(p.name)}</span> ${isPartner(p) ? stars(p.rating, p.reviews) : ''}</h4>
           <div class="small muted"><i data-i=map-pin></i> ${esc(p.address)}${p.district && !p.address.includes(p.district) ? ', ' + esc(p.district) : ''}${p.distance != null ? ` · <b>${kmText(p.distance)}</b>` : ''}</div>
           <div class="small muted"><i data-i=clock></i> ${hours(p)} ${openBadge(p)} ${p.delivery ? '<span class="badge blue"><i data-i=truck></i></span>' : ''}
             ${isPartner(p) ? ` · <span class="badge">${p.medicines} xil dori narxi bilan</span>` : ''}</div></div>
@@ -601,7 +601,7 @@ async function pharmaciesPage() {
 async function pharmacyPage(id) {
   const p = await api(`/api/pharmacies/${id}?${Geo.qs()}`);
   app.innerHTML = `<div class="container">
-    <div class="page-title"><h1><i data-i=hospital></i> ${esc(p.name)}</h1><div style="display:flex;gap:8px;align-items:center">${stars(p.rating, p.reviews)}${openBadge(p)}</div></div>
+    <div class="page-title"><h1><i data-i=hospital></i> <span translate="no">${esc(p.name)}</span></h1><div style="display:flex;gap:8px;align-items:center">${stars(p.rating, p.reviews)}${openBadge(p)}</div></div>
     <div class="split">
       <div class="card">
         <p><i data-i=map-pin></i> <b>Manzil:</b> ${esc(p.address)}${p.district && !p.address.includes(p.district) ? ', ' + esc(p.district) : ''}${p.distance != null ? ` <span class="badge">${kmText(p.distance)}</span>` : ''}</p>
@@ -651,7 +651,7 @@ async function pharmacyPage(id) {
   }
   if ($('#revLogin')) $('#revLogin').onclick = goLogin;
   currentMap = makeMap($('#map'), [p.lat, p.lng], 15);
-  L.marker([p.lat, p.lng], { icon: pinIcon('', '<i data-i=hospital></i>') }).addTo(currentMap).bindPopup(esc(p.name)).openPopup();
+  L.marker([p.lat, p.lng], { icon: pinIcon('', '<i data-i=hospital></i>') }).addTo(currentMap).bindPopup(`<span translate="no">${esc(p.name)}</span>`).openPopup();
   const draw = q => $('#stBody').innerHTML = p.stock.filter(s => !q || s.name.toLowerCase().includes(q.toLowerCase())).map(s => `
     <tr><td><a href="#/dori/${s.id}"><b>${esc(s.name)}</b></a><div class="small muted">${esc(s.form)}</div></td><td>${esc(s.category)}</td>
     <td class="price">${money(s.price)}</td><td>${s.quantity > 0 ? `<span class="badge">Bor (${s.quantity})</span>` : '<span class="badge gray">Tugagan</span>'}</td></tr>`).join('');

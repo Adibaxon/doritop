@@ -515,6 +515,7 @@ I18N.init({
   'Tish va milk uchun gel': ['Гель для зубов и дёсен', 'Tooth and gum gel'],
   'Virusga qarshi (immunitet)': ['Противовирусное (иммунитет)', 'Antiviral (immunity)'],
   'Tibbiy buyumlar': ['Медицинские изделия', 'Medical supplies'],
+  'Turli ishlab chiqaruvchilar': ['Разные производители', 'Various manufacturers'],
   '{n} / {n} · {n} ta': ['{n} / {n} · {n} оценок', '{n} / {n} · {n} ratings'],
 }, [
   // dori shakli: "Tabletka 500 mg, sirop · Turli ishlab chiqaruvchilar" (faqat shakl so'zi bilan boshlangan qisqa matn)

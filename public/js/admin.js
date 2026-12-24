@@ -21,7 +21,7 @@ function loginView() {
     <form id="f"><div class="field"><label>Telefon</label><input name="phone" required placeholder="+998 90 000 00 00"></div>
     <div class="field"><label>Parol</label><input name="password" type="password" required></div>
     <button class="btn block">Kirish</button></form>
-    <p style="text-align:center"><a href="/">← Saytga qaytish</a></p></div></div>`;
+    <p style="text-align:center"><a href="/">← Saytga qaytish</a> · <a href="#" id="langBtn" translate="no"><span id="langCur">${(localStorage.getItem('lang') || 'uz').toUpperCase()}</span></a></p></div></div>`;
   $('#f').onsubmit = async e => {
     e.preventDefault();
     try {
@@ -36,10 +36,13 @@ function layout() {
   root.innerHTML = `<div class="admin-layout">
     <aside class="sidebar">
       <a href="/" class="logo" translate="no"><span class="logo-icon"><i data-i=pill></i></span>DoriTop</a>
+      <div class="side-tools"><button class="icon-btn lang-switch" id="langBtn" title="Til / Язык / Language" translate="no"><i data-i=languages></i><span id="langCur">${(localStorage.getItem('lang') || 'uz').toUpperCase()}</span></button>
+        <button class="icon-btn" id="themeBtn" title="Tungi rejim"><i data-i=${document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon'}></i></button></div>
       ${SECTIONS.map(([k, i, t]) => `<a href="#${k}" data-s="${k}">${i} ${t}${k === 'reservations' ? '<span class="count" id="newCount" hidden></span>' : ''}${k === 'orders' ? '<span class="count" id="newOrders" hidden></span>' : ''}</a>`).join('')}
       <a href="#" id="logout" style="margin-top:20px"><i data-i=log-out></i> Chiqish</a>
     </aside>
     <main class="admin-main" id="main"></main></div>`;
+  $('#themeBtn').onclick = () => { toggleTheme(); $('#themeBtn').innerHTML = `<i data-i=${document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon'}></i>`; };
   $('#logout').onclick = async e => { e.preventDefault(); await api('/api/auth/logout', { method: 'POST' }).catch(() => {}); Auth.clear(); loginView(); };
   window.onhashchange = route;
   route();
@@ -84,9 +87,9 @@ async function stats(main) {
     </div>
     <div class="split" style="margin-top:18px">
       <div class="card"><h3 style="margin-top:0"><i data-i=circle-question-mark></i> Topilmagan qidiruvlar</h3><p class="small muted" style="margin-top:-6px">Odamlar qidirgan, lekin bazada yo'q dorilar — qo'shishni o'ylab ko'ring</p>
-        ${s.not_found.length ? `<table><tbody>${s.not_found.map(q => `<tr><td>${esc(q.query)}</td><td style="text-align:right">${q.count} marta</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Yo\'q <i data-i=thumbs-up></i></p>'}</div>
+        ${s.not_found.length ? `<table><tbody>${s.not_found.map(q => `<tr><td translate="no">${esc(q.query)}</td><td style="text-align:right">${q.count} marta</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Yo\'q <i data-i=thumbs-up></i></p>'}</div>
       <div class="card"><h3 style="margin-top:0"><i data-i=triangle-alert></i> Tugayotgan dorilar (5 tadan kam)</h3>
-        ${s.low_stock.length ? `<table><tbody>${s.low_stock.map(l => `<tr><td>${esc(l.medicine)}</td><td class="small muted">${esc(l.pharmacy)}</td><td><span class="badge ${l.quantity ? 'yellow' : 'red'}">${l.quantity} dona</span></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Hammasi yetarli</p>'}</div>
+        ${s.low_stock.length ? `<table><tbody>${s.low_stock.map(l => `<tr><td>${esc(l.medicine)}</td><td class="small muted" translate="no">${esc(l.pharmacy)}</td><td><span class="badge ${l.quantity ? 'yellow' : 'red'}">${l.quantity} dona</span></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Hammasi yetarli</p>'}</div>
     </div>
     <div class="card" style="margin-top:18px"><h3 style="margin-top:0"><i data-i=bell></i> Mijozlar kutayotgan dorilar</h3>
       <p class="small muted" style="margin-top:-6px">Bu dorilar hozir hech qayerda yo'q, lekin odamlar «kelganda xabar bering» deb obuna bo'lgan. «Narx va qoldiq» bo'limida qo'shsangiz, ularga Telegram orqali avtomatik xabar boradi.</p>
@@ -99,9 +102,9 @@ async function orders(main, filter = '') {
   const list = await api('/api/admin/orders' + (filter ? '?status=' + encodeURIComponent(filter) : ''));
   main.innerHTML = head('<i data-i=shopping-bag></i> Buyurtmalar', `<select id="oflt" style="width:auto"><option value="">Barchasi</option>${Object.keys(ORDER_ST).map(k => `<option ${k === filter ? 'selected' : ''} value="${k}">${ORDER_ST[k]}</option>`).join('')}</select>`) +
     `<div class="card list-card table-wrap"><table><thead><tr><th>#</th><th>Mijoz</th><th>Dorilar</th><th>Dorixona</th><th>Olish usuli</th><th>Summa</th><th>Sana</th><th>Holat</th></tr></thead><tbody>
-    ${list.map(o => `<tr><td>${o.id}</td><td><b>${esc(o.user_name)}</b><div class="small"><a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div></td>
-      <td class="small">${o.items.map(i => `${esc(i.name)} × ${i.quantity}`).join('<br>')}${o.comment ? `<div class="muted">«${esc(o.comment)}»</div>` : ''}</td>
-      <td class="small">${esc(o.pharmacy)}</td>
+    ${list.map(o => `<tr><td>${o.id}</td><td><b translate="no">${esc(o.user_name)}</b><div class="small"><a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div></td>
+      <td class="small">${o.items.map(i => `${esc(i.name)} × ${i.quantity}`).join('<br>')}${o.comment ? `<div class="muted" translate="no">«${esc(o.comment)}»</div>` : ''}</td>
+      <td class="small" translate="no">${esc(o.pharmacy)}</td>
       <td class="small">${o.delivery ? `<i data-i=truck></i> Yetkazish<div class="muted">${esc(o.address)}</div>` : '<i data-i=footprints></i> Olib ketish'}</td>
       <td class="price">${money(o.total)}</td><td class="small">${esc(o.created_at)}</td>
       <td><select data-ost="${o.id}" style="padding:6px 8px;width:auto">${Object.keys(ORDER_ST).map(k => `<option value="${k}" ${k === o.status ? 'selected' : ''}>${ORDER_ST[k]}</option>`).join('')}</select></td></tr>`).join('')
@@ -118,9 +121,9 @@ async function reservations(main, filter = '') {
   const list = await api('/api/admin/reservations' + (filter ? '?status=' + encodeURIComponent(filter) : ''));
   main.innerHTML = head('<i data-i=shopping-cart></i> Bronlar', `<select id="flt" style="width:auto"><option value="">Barchasi</option>${Object.keys(STATUS).map(k => `<option ${k === filter ? 'selected' : ''} value="${k}">${plain(STATUS[k][0])}</option>`).join('')}</select>`) +
     `<div class="card list-card table-wrap"><table><thead><tr><th>#</th><th>Mijoz</th><th>Dori</th><th>Dorixona</th><th>Soni</th><th>Summa</th><th>Izoh</th><th>Sana</th><th>Holat</th></tr></thead><tbody>
-    ${list.map(r => `<tr><td>${r.id}</td><td><b>${esc(r.user_name)}</b><div class="small"><a href="tel:${esc(r.user_phone)}">${esc(r.user_phone)}</a></div></td>
-      <td>${esc(r.medicine)}</td><td class="small">${esc(r.pharmacy)}</td><td>${r.quantity}</td><td class="price">${money(r.price)}</td>
-      <td class="small muted">${esc(r.note)}</td><td class="small">${esc(r.created_at)}</td>
+    ${list.map(r => `<tr><td>${r.id}</td><td><b translate="no">${esc(r.user_name)}</b><div class="small"><a href="tel:${esc(r.user_phone)}">${esc(r.user_phone)}</a></div></td>
+      <td>${esc(r.medicine)}</td><td class="small" translate="no">${esc(r.pharmacy)}</td><td>${r.quantity}</td><td class="price">${money(r.price)}</td>
+      <td class="small muted" translate="no">${esc(r.note)}</td><td class="small">${esc(r.created_at)}</td>
       <td><select data-st="${r.id}" style="padding:6px 8px;width:auto">${Object.keys(STATUS).map(k => `<option value="${k}" ${k === r.status ? 'selected' : ''}>${plain(STATUS[k][0])}</option>`).join('')}</select></td></tr>`).join('')
       || '<tr><td colspan="9" class="empty">Bronlar yo\'q</td></tr>'}</tbody></table></div>
     <p class="small muted">Holat o'zgarganda mijozga Telegram orqali avtomatik xabar boradi (agar bot ulangan bo'lsa).</p>`;
@@ -137,7 +140,7 @@ async function medicines(main) {
   main.innerHTML = head('<i data-i=pill></i> Dorilar', `<input id="q" placeholder="Qidirish..." style="width:220px"><button class="btn" id="add">+ Yangi dori</button>`) +
     `<div class="card list-card table-wrap"><table><thead><tr><th></th><th>Nomi</th><th>Kategoriya</th><th>Shakli</th><th>Retsept</th><th>Ko'rishlar</th><th></th></tr></thead><tbody id="tb"></tbody></table></div>`;
   const draw = q => $('#tb').innerHTML = list.filter(m => !q || (m.name + m.aliases + m.category).toLowerCase().includes(q.toLowerCase())).map(m => `
-    <tr><td style="width:50px">${m.image ? `<img src="${esc(m.image)}" style="width:40px;height:40px;object-fit:cover;border-radius:8px">` : '<i data-i=pill></i>'}</td>
+    <tr><td style="width:50px"><div class="adm-thumb">${medPic(m)}</div></td>
     <td><b>${esc(m.name)}</b><div class="small muted">${esc(m.active_ingredient)}</div></td><td>${esc(m.category)}</td><td class="small">${esc(m.form)}</td>
     <td>${m.prescription ? '<span class="badge red">Ha</span>' : '<span class="badge gray">Yo\'q</span>'}</td><td>${m.views}</td>
     <td style="white-space:nowrap"><button class="btn sm light" data-edit="${m.id}"><i data-i=pencil></i></button> <button class="btn sm ghost" data-del="${m.id}"><i data-i=trash-2></i></button></td></tr>`).join('');
@@ -189,12 +192,12 @@ async function pharmacies(main, type = '', q = '') {
       <input id="phSearch" placeholder="Nomi yoki shahar..." value="${esc(q)}" style="max-width:260px;padding:8px 12px">
       <span class="small muted">${osm ? "Hamkor qilsangiz, unga narx va qoldiq kiritish mumkin bo'ladi." : ''}</span></div>` +
     `<div class="split"><div class="card list-card table-wrap"><table><thead><tr><th>Nomi</th><th>Manzil</th><th>Ish vaqti</th><th>Dorilar</th><th></th></tr></thead><tbody>
-    ${list.map(p => `<tr><td><b>${esc(p.name)}</b><div class="small muted">${esc(p.phone)}</div></td><td class="small">${esc(p.address)}<br>${esc(p.district)}</td>
+    ${list.map(p => `<tr><td><b translate="no">${esc(p.name)}</b><div class="small muted">${esc(p.phone)}</div></td><td class="small">${esc(p.address)}<br>${esc(p.district)}</td>
       <td class="small">${p.is24 ? '24/7' : p.open_time ? p.open_time + '–' + p.close_time : "noma'lum"}${p.delivery ? ' <i data-i=truck></i>' : ''}</td><td>${p.medicines}</td>
       <td style="white-space:nowrap">${osm ? `<button class="btn sm" data-partner="${p.id}">Hamkor qilish</button> ` : ''}<button class="btn sm light" data-edit="${p.id}"><i data-i=pencil></i></button> <button class="btn sm ghost" data-del="${p.id}"><i data-i=trash-2></i></button></td></tr>`).join('')}
     </tbody></table></div><div class="map tall" id="map"></div></div>`;
   adminMap = makeMap($('#map'));
-  list.forEach(p => L.marker([p.lat, p.lng], { icon: pinIcon('', '<i data-i=hospital></i>') }).addTo(adminMap).bindPopup(`<b>${esc(p.name)}</b><br>${esc(p.address)}`));
+  list.forEach(p => L.marker([p.lat, p.lng], { icon: pinIcon('', '<i data-i=hospital></i>') }).addTo(adminMap).bindPopup(`<b translate="no">${esc(p.name)}</b><br>${esc(p.address)}`));
   if (list.length) adminMap.fitBounds(list.map(p => [p.lat, p.lng]), { padding: [30, 30] });
   $('#add').onclick = () => phForm(main);
   let st; $('#phSearch').oninput = e => { clearTimeout(st); st = setTimeout(() => pharmacies(main, type, e.target.value).then(() => { const i = $('#phSearch'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }), 400); };
@@ -243,7 +246,7 @@ async function stock(main, pid = 0) {
   const [phs, meds] = await Promise.all([api('/api/admin/pharmacies'), api('/api/admin/medicines')]);
   pid = pid || phs[0]?.id || 0;
   const list = await api('/api/admin/stock?pharmacy_id=' + pid);
-  main.innerHTML = head('<i data-i=package></i> Narx va qoldiq', `<select id="ph" style="width:auto">${phs.map(p => `<option value="${p.id}" ${p.id == pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`) + `
+  main.innerHTML = head('<i data-i=package></i> Narx va qoldiq', `<select id="ph" style="width:auto" translate="no">${phs.map(p => `<option value="${p.id}" ${p.id == pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`) + `
     <div class="card" style="margin-bottom:16px"><form id="sf" class="row" style="align-items:flex-end">
       <div><label>Dori</label><select name="medicine_id">${meds.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
       <div><label>Narxi (so'm)</label><input type="number" name="price" min="1" required></div>
@@ -294,19 +297,19 @@ async function users(main) {
   const list = await api('/api/admin/users');
   main.innerHTML = head('<i data-i=users></i> Foydalanuvchilar', `<span class="muted">${list.length} ta</span>`) +
     `<div class="card list-card table-wrap"><table><thead><tr><th>#</th><th>Ism</th><th>Telefon</th><th>Rol</th><th>Telegram</th><th>Bronlar</th><th>Ro'yxatdan o'tgan</th><th></th></tr></thead><tbody>
-    ${list.map(u => `<tr><td>${u.id}</td><td><b>${esc(u.name)}</b></td><td>${esc(u.phone)}</td>
+    ${list.map(u => `<tr><td>${u.id}</td><td><b translate="no">${esc(u.name)}</b></td><td>${esc(u.phone)}</td>
       <td><select data-role="${u.id}" style="width:auto;padding:5px 8px" ${u.id === Auth.user.id ? 'disabled' : ''}><option value="user">Foydalanuvchi</option><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option></select></td>
       <td>${u.telegram ? '<i data-i=circle-check></i>' : '—'}</td><td>${u.reservations}</td><td class="small">${esc(u.created_at)}</td>
       <td style="white-space:nowrap"><button class="btn sm ghost" data-pw="${u.id}" title="Yangi parol qo'yish"><i data-i=key-round></i></button> ${u.id === Auth.user.id ? '' : `<button class="btn sm ghost" data-del="${u.id}"><i data-i=trash-2></i></button>`}</td></tr>`).join('')}</tbody></table></div>`;
   $$('[data-role]').forEach(s => s.onchange = async () => {
     try { await api(`/api/admin/users/${s.dataset.role}`, { method: 'PATCH', body: { role: s.value } }); toast('Rol o\'zgartirildi', 'ok'); } catch (e) { toast(e.message, 'err'); }
   });
-  $('[data-pw]').forEach(b => b.onclick = async () => {
+  $$('[data-pw]').forEach(b => b.onclick = async () => {
     const pw = prompt("Yangi parol (kamida 6 belgi):");
     if (pw === null) return;
     try { await api(`/api/admin/users/${b.dataset.pw}`, { method: 'PATCH', body: { password: pw } }); toast('Parol yangilandi', 'ok'); } catch (e) { toast(e.message, 'err'); }
   });
-  $('[data-del]').forEach(b => b.onclick = async () => {
+  $$('[data-del]').forEach(b => b.onclick = async () => {
     if (!await confirmBox("Foydalanuvchini o'chirasizmi?")) return;
     await api(`/api/admin/users/${b.dataset.del}`, { method: 'DELETE' }); users(main);
   });
@@ -317,10 +320,10 @@ async function reviews(main) {
   const list = await api('/api/admin/reviews');
   main.innerHTML = head('<i data-i=star></i> Dorixona sharhlari', `<span class="muted">${list.length} ta</span>`) +
     `<div class="card list-card table-wrap"><table><thead><tr><th>Sana</th><th>Dorixona</th><th>Mijoz</th><th>Baho</th><th>Sharh</th><th></th></tr></thead><tbody>
-    ${list.map(r => `<tr><td class="small">${esc(r.created_at)}</td><td><b>${esc(r.pharmacy)}</b></td>
-      <td>${esc(r.user_name)}<div class="small muted">${esc(r.user_phone)}</div></td>
+    ${list.map(r => `<tr><td class="small">${esc(r.created_at)}</td><td><b translate="no">${esc(r.pharmacy)}</b></td>
+      <td><span translate="no">${esc(r.user_name)}</span><div class="small muted">${esc(r.user_phone)}</div></td>
       <td><span class="stars">${'★'.repeat(r.rating)}<span class="off">${'★'.repeat(5 - r.rating)}</span></span></td>
-      <td class="small">${esc(r.text) || '<span class="muted">—</span>'}</td>
+      <td class="small" translate="no">${esc(r.text) || '<span class="muted">—</span>'}</td>
       <td><button class="btn sm ghost" data-del="${r.id}" title="Nomaqbul sharhni o'chirish"><i data-i=trash-2></i></button></td></tr>`).join('')
       || '<tr><td colspan="6" class="empty">Hali sharh yo\'q</td></tr>'}</tbody></table></div>`;
   $$('[data-del]').forEach(b => b.onclick = async () => {
@@ -334,7 +337,7 @@ async function searches(main) {
   const list = await api('/api/admin/searches');
   const src = { sayt: '<i data-i=globe></i> Sayt', rasm: '<i data-i=camera></i> Rasm (sayt)', bot: '<i data-i=bot></i> Bot', 'bot-rasm': '<i data-i=camera></i> Rasm (bot)' };
   main.innerHTML = head('<i data-i=search></i> Oxirgi qidiruvlar') + `<div class="card list-card table-wrap"><table><thead><tr><th>Vaqt</th><th>So'rov</th><th>Manba</th><th>Natija</th></tr></thead><tbody>
-    ${list.map(s => `<tr><td class="small">${esc(s.created_at)}</td><td>${esc(s.query)}</td><td class="small">${src[s.source] || esc(s.source)}</td>
+    ${list.map(s => `<tr><td class="small">${esc(s.created_at)}</td><td translate="no">${esc(s.query)}</td><td class="small">${src[s.source] || esc(s.source)}</td>
       <td>${s.found ? `<span class="badge">${s.found} ta</span>` : '<span class="badge red">topilmadi</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Hali qidiruv yo\'q</td></tr>'}</tbody></table></div>`;
 }
 

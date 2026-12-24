@@ -407,3 +407,10 @@ h1 .ic, h2 .ic, h3 .ic { color: var(--brand); vertical-align: -0.15em; }
 @media (max-width: 860px) { .img-credit { max-width: 100%; } }
 .med-card .thumb img, .med-img img { object-fit: contain; background: #fff; padding: 6px; }
 [data-theme=dark] .med-card .thumb img, [data-theme=dark] .med-img img { background: #f8fafc; }
+
+/* admin: til va tungi rejim tugmalari, dori rasmi */
+.side-tools { display: flex; gap: 8px; margin: -4px 0 14px; }
+.side-tools .icon-btn { width: 40px; height: 40px; }
+.side-tools .lang-switch { width: auto; }
+.adm-thumb { width: 44px; height: 44px; border-radius: 10px; overflow: hidden; display: grid; place-items: center; }
+.adm-thumb svg, .adm-thumb img { width: 100%; height: 100%; object-fit: contain; }

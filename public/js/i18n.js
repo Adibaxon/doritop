@@ -93,7 +93,7 @@ const I18N = (() => {
   let medsLoading = null;
   function loadMeds() {
     if (lang === 'uz' || medsLoading) return;
-    medsLoading = new Promise(res => { const s = document.createElement('script'); s.src = '/js/i18n-meds.js?v=1'; s.onload = s.onerror = res; document.head.appendChild(s); });
+    medsLoading = new Promise(res => { const s = document.createElement('script'); s.src = '/js/i18n-meds.js?v=2'; s.onload = s.onerror = res; document.head.appendChild(s); });
   }
   function extend(data) {
     for (const [k, v] of Object.entries(data)) exact[norm(k)] = v;

@@ -1,7 +1,7 @@
 // DoriTop service worker: sahifa fayllarini saqlab qo'yadi, internet yo'q bo'lsa ham sayt ochiladi.
 // Avval tarmoqdan olinadi (har doim yangi versiya), faqat tarmoq bo'lmasa saqlangan nusxa beriladi.
-const CACHE = 'doritop-v10';
-const SHELL = ['/', '/css/style.css', '/js/icons.js', '/js/common.js', '/js/i18n.js', '/js/vision.js', '/js/shop.js', '/js/app.js', '/js/i18n-dict.js', '/js/i18n-meds.js?v=1', '/icons/favicon.svg', '/icons/icon-192.png'];
+const CACHE = 'doritop-v11';
+const SHELL = ['/', '/css/style.css', '/js/icons.js', '/js/common.js', '/js/i18n.js', '/js/vision.js', '/js/shop.js', '/js/app.js', '/js/i18n-dict.js', '/js/i18n-meds.js?v=2', '/icons/favicon.svg', '/icons/icon-192.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

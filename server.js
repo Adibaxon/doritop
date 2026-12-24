@@ -387,6 +387,29 @@ app.patch('/api/me', needUser, wrap(req => {
   return publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id));
 }));
 
+// Hisobni butunlay o'chirish (Google Play talabi). Faol bron/buyurtmalar bekor qilinib, dorilar qoldiqqa qaytadi.
+app.delete('/api/me', needUser, wrap(req => {
+  const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+  if (!verifyPassword(String(req.body.password || ''), u.password_hash)) fail(400, "Parol noto'g'ri");
+  if (u.role === 'admin' && db.prepare("SELECT COUNT(*) c FROM users WHERE role = 'admin'").get().c <= 1) fail(400, "Yagona adminni o'chirib bo'lmaydi");
+  db.exec('BEGIN');
+  try {
+    for (const r of db.prepare("SELECT * FROM reservations WHERE user_id = ? AND status IN ('yangi','tayyor')").all(u.id)) cancelReservation(r);
+    for (const o of db.prepare("SELECT * FROM orders WHERE user_id = ? AND status IN ('yangi','tasdiqlandi','tayyor','yo''lda')").all(u.id)) cancelOrder(o);
+    db.prepare('DELETE FROM users WHERE id = ?').run(u.id); // qolgan hamma ma'lumot ON DELETE CASCADE bilan o'chadi
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  return { ok: true };
+}));
+
+// Android ilova (Play Market, TWA) sayt bilan bog'lanishi uchun. Barmoq izi Railway'da ANDROID_SHA256 sifatida beriladi.
+app.get('/.well-known/assetlinks.json', (req, res) => {
+  const prints = String(process.env.ANDROID_SHA256 || '').split(',').map(s => s.trim()).filter(Boolean);
+  res.json(prints.length ? [{ relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: process.env.ANDROID_PACKAGE || 'uz.doritop.app', sha256_cert_fingerprints: prints } }] : []);
+});
+app.get(['/maxfiylik', '/privacy'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'privacy.html')));
+
 // ---------- admin paneli ----------
 const admin = express.Router();
 admin.use(needUser, needAdmin);

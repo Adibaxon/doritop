@@ -835,7 +835,20 @@ async function cabinetPage(tab) {
       <div class="row"><div class="field"><label>Eski parol</label><input type="password" name="old_password"></div>
       <div class="field"><label>Yangi parol</label><input type="password" name="new_password" minlength="6"></div></div>
       <div class="row"><button class="btn">Saqlash</button><button type="button" class="btn danger" id="logout">Chiqish</button></div>
-    </form></div>`;
+    </form></div>
+    <div class="card danger-zone" style="max-width:520px;margin-top:16px">
+      <h4 style="margin-top:0"><i data-i=trash-2></i> Hisobni o'chirish</h4>
+      <p class="small muted">Hisobingiz va unga bog'liq hamma ma'lumot (buyurtmalar, bronlar, eslatmalar, belgilangan dorilar, sharhlar) butunlay o'chiriladi. Buni qaytarib bo'lmaydi.</p>
+      <form id="delForm" class="row" style="align-items:flex-end"><div class="field" style="margin:0"><label>Parolingiz</label><input type="password" name="password" required></div>
+        <button class="btn danger">Hisobni o'chirish</button></form>
+      <p class="small muted" style="margin-bottom:0"><a href="/maxfiylik" target="_blank">Maxfiylik siyosati</a></p>
+    </div>`;
+    $('#delForm').onsubmit = async e => {
+      e.preventDefault();
+      if (!await confirmBox("Hisobingiz butunlay o'chirilsinmi? Buni qaytarib bo'lmaydi.")) return;
+      try { await api('/api/me', { method: 'DELETE', body: formData(e.target) }); Auth.clear(); localStorage.removeItem('cart'); toast("Hisobingiz o'chirildi", 'ok'); location.hash = '#/'; }
+      catch (err) { toast(err.message, 'err'); }
+    };
     $('#profForm').onsubmit = async e => {
       e.preventDefault();
       try { const u = await api('/api/me', { method: 'PATCH', body: formData(e.target) }); Auth.set(Auth.token, u); toast('Saqlandi', 'ok'); router(); }

@@ -392,6 +392,15 @@ I18N.init({
   "Nazorat jadvali ham topilmadi — ekran yoki yoritish yomon bo'lishi mumkin.": ['Не распознана и контрольная таблица — возможно, плохой экран или освещение.', 'The control plate was missed too — the screen or lighting may be poor.'],
   "Ekran shu darajagacha ko'rsata oldi — aniqroq natija uchun uzoqroq masofadan tekshiring.": ['Экран смог показать только до этого уровня — для точности проверьтесь с большего расстояния.', 'The screen could only show this far — test from further away for accuracy.'],
 
+  "Hisobni o'chirish": ['Удалить аккаунт', 'Delete account'],
+  "Hisobingiz va unga bog'liq hamma ma'lumot (buyurtmalar, bronlar, eslatmalar, belgilangan dorilar, sharhlar) butunlay o'chiriladi. Buni qaytarib bo'lmaydi.": ['Аккаунт и все связанные данные (заказы, брони, напоминания, отмеченные лекарства, отзывы) будут удалены навсегда. Это нельзя отменить.', 'Your account and all related data (orders, reservations, reminders, saved medicines, reviews) will be permanently deleted. This cannot be undone.'],
+  'Parolingiz': ['Ваш пароль', 'Your password'],
+  'Maxfiylik siyosati': ['Политика конфиденциальности', 'Privacy policy'],
+  "Hisobingiz butunlay o'chirilsinmi? Buni qaytarib bo'lmaydi.": ['Удалить аккаунт навсегда? Это нельзя отменить.', 'Delete your account permanently? This cannot be undone.'],
+  "Hisobingiz o'chirildi": ['Аккаунт удалён', 'Account deleted'],
+  "Parol noto'g'ri": ['Неверный пароль', 'Wrong password'],
+  "Yagona adminni o'chirib bo'lmaydi": ['Нельзя удалить единственного администратора', 'The only admin cannot be deleted'],
+
   // ---- server xabarlari ----
   'Ismingizni kiriting': ['Введите имя', 'Enter your name'],
   "Telefon raqam noto'g'ri": ['Неверный номер телефона', 'Invalid phone number'],

@@ -568,8 +568,18 @@ admin.patch('/orders/:id', wrap(req => {
 admin.get('/users', wrap(() => db.prepare(`SELECT u.id, u.name, u.phone, u.role, u.created_at, u.telegram_chat_id IS NOT NULL AS telegram,
   (SELECT COUNT(*) FROM reservations r WHERE r.user_id = u.id) AS reservations FROM users u ORDER BY u.id DESC`).all()));
 admin.patch('/users/:id', wrap(req => {
-  if (int(req.params.id) === req.user.id) fail(400, "O'zingizning rolingizni o'zgartira olmaysiz");
-  db.prepare('UPDATE users SET role = ? WHERE id = ?').run(req.body.role === 'admin' ? 'admin' : 'user', int(req.params.id));
+  const id = int(req.params.id);
+  if (!db.prepare('SELECT id FROM users WHERE id = ?').get(id)) fail(404, 'Topilmadi');
+  if (req.body.password !== undefined) {
+    const pw = String(req.body.password);
+    if (pw.length < 6) fail(400, "Parol kamida 6 ta belgidan iborat bo'lsin");
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(pw), id);
+    if (id !== req.user.id) db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
+  }
+  if (req.body.role !== undefined) {
+    if (id === req.user.id) fail(400, "O'zingizning rolingizni o'zgartira olmaysiz");
+    db.prepare('UPDATE users SET role = ? WHERE id = ?').run(req.body.role === 'admin' ? 'admin' : 'user', id);
+  }
   return { ok: true };
 }));
 admin.delete('/users/:id', wrap(req => {

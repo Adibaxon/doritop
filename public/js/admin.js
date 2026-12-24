@@ -297,11 +297,16 @@ async function users(main) {
     ${list.map(u => `<tr><td>${u.id}</td><td><b>${esc(u.name)}</b></td><td>${esc(u.phone)}</td>
       <td><select data-role="${u.id}" style="width:auto;padding:5px 8px" ${u.id === Auth.user.id ? 'disabled' : ''}><option value="user">Foydalanuvchi</option><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option></select></td>
       <td>${u.telegram ? '<i data-i=circle-check></i>' : '—'}</td><td>${u.reservations}</td><td class="small">${esc(u.created_at)}</td>
-      <td>${u.id === Auth.user.id ? '' : `<button class="btn sm ghost" data-del="${u.id}"><i data-i=trash-2></i></button>`}</td></tr>`).join('')}</tbody></table></div>`;
+      <td style="white-space:nowrap"><button class="btn sm ghost" data-pw="${u.id}" title="Yangi parol qo'yish"><i data-i=key-round></i></button> ${u.id === Auth.user.id ? '' : `<button class="btn sm ghost" data-del="${u.id}"><i data-i=trash-2></i></button>`}</td></tr>`).join('')}</tbody></table></div>`;
   $$('[data-role]').forEach(s => s.onchange = async () => {
     try { await api(`/api/admin/users/${s.dataset.role}`, { method: 'PATCH', body: { role: s.value } }); toast('Rol o\'zgartirildi', 'ok'); } catch (e) { toast(e.message, 'err'); }
   });
-  $$('[data-del]').forEach(b => b.onclick = async () => {
+  $('[data-pw]').forEach(b => b.onclick = async () => {
+    const pw = prompt("Yangi parol (kamida 6 belgi):");
+    if (pw === null) return;
+    try { await api(`/api/admin/users/${b.dataset.pw}`, { method: 'PATCH', body: { password: pw } }); toast('Parol yangilandi', 'ok'); } catch (e) { toast(e.message, 'err'); }
+  });
+  $('[data-del]').forEach(b => b.onclick = async () => {
     if (!await confirmBox("Foydalanuvchini o'chirasizmi?")) return;
     await api(`/api/admin/users/${b.dataset.del}`, { method: 'DELETE' }); users(main);
   });

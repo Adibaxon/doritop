@@ -5,7 +5,7 @@ const crypto = require('crypto');
 if (fs.existsSync(path.join(__dirname, '.env'))) process.loadEnvFile(path.join(__dirname, '.env'));
 
 const express = require('express');
-const { db, hashPassword, verifyPassword, DATA_DIR, MED_IMAGES } = require('./db');
+const { db, hashPassword, verifyPassword, DATA_DIR } = require('./db');
 const { searchMedicines, didYouMean } = require('./search');
 const { checkInteractions } = require('./interactions');
 const { isOpenNow, distanceKm } = require('./utils');
@@ -171,8 +171,7 @@ app.get('/api/medicines/:id', wrap(req => {
   const alert = req.user ? !!db.prepare('SELECT 1 FROM stock_alerts WHERE user_id = ? AND medicine_id = ?').get(req.user.id, m.id) : false;
   const others = c ? db.prepare("SELECT * FROM pharmacies WHERE source = 'osm' AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?")
       .all(c.lat - 0.15, c.lat + 0.15, c.lng - 0.2, c.lng + 0.2).map(p => decoratePharmacy(p, c)).sort((a, b) => a.distance - b.distance).slice(0, 6) : [];
-  const credit = MED_IMAGES[m.name]?.image === m.image ? (({ source, license, author }) => ({ source, license, author }))(MED_IMAGES[m.name]) : null;
-  return { ...m, prescription: !!m.prescription, offers, analogs, favorite: fav, alert, others, avg_price: offersSummary(m.id).avg_price, image_credit: credit };
+  return { ...m, prescription: !!m.prescription, offers, analogs, favorite: fav, alert, others, avg_price: offersSummary(m.id).avg_price };
 }));
 
 // Dorixonalar: xaritaning ko'rinib turgan qismi (bbox) yoki foydalanuvchiga eng yaqinlari. Bazada ~2400 ta bo'lgani uchun cheklanadi.

@@ -20,7 +20,9 @@ function medArt(m) {
   const h = hueOf(m.category || m.name), h2 = (h + 40) % 360;
   const c1 = `hsl(${h} 62% 52%)`, c2 = `hsl(${h2} 60% 42%)`, soft = `hsl(${h} 70% 95%)`;
   const name = esc(String(m.name || '').replace(/\s*\(.*?\)/, '').slice(0, 16));
-  const fs = name.length > 11 ? 13 : 16;
+  const len = Math.max(4, String(m.name || '').replace(/\s*\(.*?\)/, '').slice(0, 16).length);
+  const fit = (w, max) => Math.min(max, +(w / (len * 0.72)).toFixed(1)); // w — yorliq kengligi
+  const fs = fit(108, 16);
   const defs = `<defs><linearGradient id="${id}g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient>
     <linearGradient id="${id}w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e9eef2"/></linearGradient>
     <filter id="${id}s" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#0b3b2e" flood-opacity=".22"/></filter></defs>`;
@@ -32,18 +34,18 @@ function medArt(m) {
       ${label(93, 95)}<rect x="44" y="114" width="40" height="5" rx="2.5" fill="#cfd8dc"/><rect x="126" y="112" width="18" height="9" rx="2" fill="${c1}" opacity=".7"/></g>`;
   else if (kind === 'bottle') body = `<g filter="url(#${id}s)"><rect x="84" y="20" width="32" height="20" rx="4" fill="${c2}"/><rect x="80" y="36" width="40" height="10" rx="3" fill="#dfe6ea"/>
       <path d="M72 50 Q72 44 80 44 L120 44 Q128 44 128 50 L134 70 L134 136 Q134 144 126 144 L74 144 Q66 144 66 136 L66 70 Z" fill="url(#${id}g)"/>
-      <rect x="70" y="78" width="60" height="44" rx="4" fill="url(#${id}w)"/><text x="100" y="105" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="${Math.min(fs, 12)}" fill="${c2}">${name}</text>
+      <rect x="70" y="78" width="60" height="44" rx="4" fill="url(#${id}w)"/><text x="100" y="105" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="${fit(54, 12)}" fill="${c2}">${name}</text>
       <path d="M74 60 L78 132" stroke="#fff" stroke-opacity=".35" stroke-width="5" stroke-linecap="round"/></g>`;
   else if (kind === 'drop') body = `<g filter="url(#${id}s)"><path d="M96 16 L104 16 L108 44 L92 44 Z" fill="${c2}"/><rect x="86" y="42" width="28" height="14" rx="3" fill="${c1}"/>
       <rect x="76" y="54" width="48" height="90" rx="12" fill="url(#${id}w)" stroke="${c1}" stroke-width="2"/><rect x="76" y="84" width="48" height="34" fill="url(#${id}g)"/>
-      <text x="100" y="106" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="10" fill="#fff">${name}</text></g>
+      <text x="100" y="106" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="${fit(44, 10)}" fill="#fff">${name}</text></g>
       <path d="M150 60 q8 12 0 18 q-8 -6 0 -18z" fill="${c1}" opacity=".6"/>`;
   else if (kind === 'tube') body = `<g filter="url(#${id}s)" transform="rotate(-18 100 80)"><rect x="40" y="62" width="104" height="38" rx="8" fill="url(#${id}g)"/>
       <path d="M40 62 L30 66 L30 96 L40 100 Z" fill="${c2}"/><rect x="144" y="70" width="12" height="22" rx="2" fill="#dfe6ea"/><rect x="156" y="66" width="18" height="30" rx="4" fill="${c2}"/>
-      <rect x="52" y="70" width="80" height="22" rx="4" fill="url(#${id}w)"/><text x="92" y="86" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="${Math.min(fs, 12)}" fill="${c2}">${name}</text></g>`;
+      <rect x="52" y="70" width="80" height="22" rx="4" fill="url(#${id}w)"/><text x="92" y="86" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="${fit(74, 12)}" fill="${c2}">${name}</text></g>`;
   else if (kind === 'spray') body = `<g filter="url(#${id}s)"><rect x="88" y="18" width="24" height="18" rx="4" fill="${c2}"/><path d="M112 24 L132 20 L132 30 L112 30 Z" fill="${c2}"/>
       <rect x="84" y="34" width="32" height="12" rx="3" fill="#dfe6ea"/><rect x="72" y="46" width="56" height="98" rx="14" fill="url(#${id}g)"/>
-      <rect x="76" y="80" width="48" height="36" rx="4" fill="url(#${id}w)"/><text x="100" y="102" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="10" fill="${c2}">${name}</text></g>
+      <rect x="76" y="80" width="48" height="36" rx="4" fill="url(#${id}w)"/><text x="100" y="102" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="${fit(44, 10)}" fill="${c2}">${name}</text></g>
       <g fill="${c1}" opacity=".5"><circle cx="146" cy="20" r="3"/><circle cx="156" cy="26" r="2.5"/><circle cx="152" cy="14" r="2"/></g>`;
   else if (kind === 'sachet') body = `<g filter="url(#${id}s)"><path d="M50 30 L150 30 L150 134 L50 134 Z" fill="url(#${id}g)"/>
       <path d="M50 30 L150 30 L150 40 L50 40 Z" fill="#fff" opacity=".35"/><path d="M50 124 L150 124 L150 134 L50 134 Z" fill="#fff" opacity=".35"/>

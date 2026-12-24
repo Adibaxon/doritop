@@ -390,11 +390,8 @@ function importOsmPharmacies() {
 }
 importOsmPharmacies();
 
-// Dori suratlari (Wikimedia Commons, erkin litsenziya). Admin o'zi yuklagan rasm bo'lsa — tegmaymiz.
-const MED_IMAGES = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'med_images.json'), 'utf8')); } catch { return {}; } })();
-{
-  const upd = db.prepare("UPDATE medicines SET image = ? WHERE name = ? AND (image IS NULL OR image = '' OR image LIKE '/img/meds/%')");
-  for (const [name, v] of Object.entries(MED_IMAGES)) upd.run(v.image, name);
-}
+// Oldin qo'yilgan tashqi suratlar boshqa brend/shaklni ko'rsatardi — olib tashlaymiz, o'rniga nomi yozilgan chizma rasm chiqadi.
+// Admin o'zi yuklagan rasmlar (/uploads/...) saqlanadi.
+db.prepare("UPDATE medicines SET image = '' WHERE image LIKE '/img/meds/%'").run();
 
-module.exports = { db, hashPassword, verifyPassword, DATA_DIR, MED_IMAGES };
+module.exports = { db, hashPassword, verifyPassword, DATA_DIR };

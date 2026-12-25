@@ -67,8 +67,8 @@ function fileToDataUrl(file, maxSize = 900) {
 
 // ---------- xarita (Leaflet + OpenStreetMap, kalit shart emas) ----------
 const TASHKENT = [41.3111, 69.2797];
-function makeMap(el, center = TASHKENT, zoom = 12) {
-  const map = L.map(el, { scrollWheelZoom: true }).setView(center, zoom);
+function makeMap(el, center = TASHKENT, zoom = 12, opts = {}) {
+  const map = L.map(el, { scrollWheelZoom: true, ...opts }).setView(center, zoom);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
   return map;
 }

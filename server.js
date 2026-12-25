@@ -475,12 +475,15 @@ function phFromBody(b) {
   return p;
 }
 // Admin: ?type=osm — OpenStreetMap dorixonalari (qidiruv bilan, 300 tagacha), aks holda hamkorlar
+// type: '' — hammasi, 'partner' — hamkorlar, 'osm' — boshqalar (OpenStreetMap)
 admin.get('/pharmacies', wrap(req => {
-  const osm = req.query.type === 'osm';
+  const type = ['partner', 'osm'].includes(req.query.type) ? req.query.type : '';
   const q = '%' + str(req.query.q, 60) + '%';
   return db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM stock s WHERE s.pharmacy_id = p.id) AS medicines FROM pharmacies p
-    WHERE p.source = ? AND (p.name LIKE ? OR p.address LIKE ? OR p.district LIKE ?) ORDER BY name LIMIT ${osm ? 300 : 1000}`).all(osm ? 'osm' : 'partner', q, q, q);
+    WHERE (? = '' OR p.source = ?) AND (p.name LIKE ? OR p.address LIKE ? OR p.district LIKE ?)
+    ORDER BY (p.source = 'partner') DESC, name LIMIT 5000`).all(type, type, q, q, q);
 }));
+admin.get('/pharmacies/counts', wrap(() => db.prepare("SELECT COUNT(*) AS all_, SUM(source = 'partner') AS partner, SUM(source = 'osm') AS osm FROM pharmacies").get()));
 admin.post('/pharmacies/:id/partner', wrap(req => {
   const r = db.prepare("UPDATE pharmacies SET source = 'partner' WHERE id = ?").run(int(req.params.id));
   if (!r.changes) fail(404, 'Dorixona topilmadi');

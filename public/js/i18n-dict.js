@@ -516,6 +516,7 @@ I18N.init({
   'Virusga qarshi (immunitet)': ['Противовирусное (иммунитет)', 'Antiviral (immunity)'],
   'Tibbiy buyumlar': ['Медицинские изделия', 'Medical supplies'],
   // ---- admin panel ----
+  'Hammasi': ['Все', 'All'], 'Topildi:': ['Найдено:', 'Found:'], 'Topilmadi': ['Не найдено', 'Not found'], 'Hamkor': ['Партнёр', 'Partner'],
   "← Saytga qaytish": ["← Вернуться на сайт","← Back to site"],
   "DoriTop — Admin panel": ["DoriTop — Админ-панель","DoriTop — Admin panel"],
   "Til / Язык / Language": ["Til / Язык / Language","Til / Язык / Language"],

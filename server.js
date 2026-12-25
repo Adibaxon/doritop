@@ -180,7 +180,7 @@ app.get('/api/pharmacies', wrap(req => {
   const q = str(req.query.q, 60).toLowerCase();
   const bb = String(req.query.bbox || '').split(',').map(Number);
   const hasBox = bb.length === 4 && bb.every(Number.isFinite);
-  const limit = Math.min(int(req.query.limit) || 300, 500);
+  const limit = Math.min(int(req.query.limit) || 300, 3000);
   let rows = db.prepare(`SELECT p.*, (SELECT COUNT(*) FROM stock s WHERE s.pharmacy_id = p.id AND s.quantity > 0) AS medicines
     FROM pharmacies p ${hasBox ? 'WHERE p.lat BETWEEN ? AND ? AND p.lng BETWEEN ? AND ?' : ''}`).all(...(hasBox ? [bb[0], bb[2], bb[1], bb[3]] : []));
   if (q) rows = rows.filter(p => (p.name + ' ' + p.district + ' ' + p.address).toLowerCase().includes(q));

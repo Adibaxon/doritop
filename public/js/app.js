@@ -526,17 +526,17 @@ async function pharmaciesPage() {
       <div class="map tall" id="map"></div>
     </div></div>`;
   const g0 = Geo.get();
-  currentMap = makeMap($('#map'), g0 ? [g0.lat, g0.lng] : [41.3111, 69.2797], g0 ? 14 : 12);
+  currentMap = makeMap($('#map'), g0 ? [g0.lat, g0.lng] : [41.3111, 69.2797], g0 ? 14 : 12, { preferCanvas: true });
   const layer = L.layerGroup().addTo(currentMap);
-  let meMarker = null, markers = {}, loadSeq = 0;
+  let meMarker = null, markers = {}, loadSeq = 0, shownN = 100;
   const near = () => { const g = Geo.get(); return g ? `&lat=${g.lat}&lng=${g.lng}` : ''; };
   const load = async () => {
     const seq = ++loadSeq;
     const b = currentMap.getBounds();
-    const qs = f.q.trim().length >= 2 ? `q=${encodeURIComponent(f.q.trim())}&limit=200` : `bbox=${[b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(x => x.toFixed(4))}&limit=400`;
+    const qs = f.q.trim().length >= 2 ? `q=${encodeURIComponent(f.q.trim())}&limit=1500` : `bbox=${[b.getSouth(), b.getWest(), b.getNorth(), b.getEast()].map(x => x.toFixed(4))}&limit=3000`;
     const res = await api('/api/pharmacies?' + qs + near());
     if (seq !== loadSeq) return; // eskiroq so'rov — tashlab yuboramiz
-    list = res; draw();
+    list = res; shownN = 100; draw();
   };
   const popup = p => `<b translate="no">${esc(p.name)}</b><br>${esc(p.address)}<br><i data-i=clock></i> ${hours(p)}${isPartner(p) ? ` · ${p.medicines} xil dori` : ''}<br>
     <a href="#/dorixona/${p.id}">Batafsil</a> · <a href="${routeLinks(p.lat, p.lng).google}" target="_blank"><i data-i=navigation></i> Yo'nalish</a>`;
@@ -550,8 +550,8 @@ async function pharmaciesPage() {
       ).addTo(layer).bindPopup(popup(p));
     });
     $$('[data-f]').forEach(b => b.classList.toggle('active', f[b.dataset.f]));
-    $('#phCount').textContent = shown.length ? `Xaritadagi hududda: ${shown.length} ta dorixona${list.length >= 400 ? ' (eng yaqin 400 tasi — kattalashtiring)' : ''}` : '';
-    $('#phList').innerHTML = shown.length ? shown.slice(0, 120).map(p => `
+    $('#phCount').textContent = shown.length ? `Xaritadagi hududda: ${shown.length} ta dorixona${list.length >= 3000 ? ' (eng yaqin 3000 tasi — kattalashtiring)' : ''}` : '';
+    $('#phList').innerHTML = shown.length ? shown.slice(0, shownN).map(p => `
       <div class="offer" data-id="${p.id}">
         <div><h4><i data-i=hospital></i> <span translate="no">${esc(p.name)}</span> ${isPartner(p) ? stars(p.rating, p.reviews) : ''}</h4>
           <div class="small muted"><i data-i=map-pin></i> ${esc(p.address)}${p.district && !p.address.includes(p.district) ? ', ' + esc(p.district) : ''}${p.distance != null ? ` · <b>${kmText(p.distance)}</b>` : ''}</div>
@@ -562,7 +562,8 @@ async function pharmaciesPage() {
           ${isPartner(p) ? `<a class="btn sm" href="#/dorixona/${p.id}">Dorilari</a>` : ''}
           <a class="btn sm light" href="${routeLinks(p.lat, p.lng).google}" target="_blank"><i data-i=navigation></i> Yo'nalish</a>
           ${phoneHtml(p)}
-        </div></div>`).join('') : `<div class="empty">Bu hududda dorixona topilmadi. Xaritani suring yoki kichiklashtiring.</div>`;
+        </div></div>`).join('') + (shown.length > shownN ? `<div style="padding:12px;text-align:center"><button class="btn light sm" id="phMore">Yana ko'rsatish (${shown.length - shownN})</button></div>` : '') : `<div class="empty">Bu hududda dorixona topilmadi. Xaritani suring yoki kichiklashtiring.</div>`;
+    $('#phMore') && ($('#phMore').onclick = () => { shownN += 100; draw(); });
     $$('#phList .offer').forEach(el => el.onclick = e => {
       if (e.target.closest('a,button')) return;
       const mk = markers[el.dataset.id]; if (!mk) return;
